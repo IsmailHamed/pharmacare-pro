@@ -1,19 +1,30 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { CartItemEntity, ProductEntity } from "../../../domain/entities";
-import { InvoiceEntity } from "../../../domain/entities/Invoice";
+import {
+  InvoiceEntity,
+  InvoicePaymentMode,
+} from "../../../domain/entities/Invoice";
 import { usePosStore } from "../../../application/store/usePosStore";
 import { buildLasaRiskGroupSet } from "../../../domain/utils/lasaFormatter";
 import { ReturnInvoiceLookupBar } from "./cart/ReturnInvoiceLookupBar";
 import { CartItemRow } from "./cart/CartItemRow";
 import { CashChangeCalculatorPopover } from "./cart/CashChangeCalculatorPopover";
 import { CartShortcutsHintPopover } from "./cart/CartShortcutsHintPopover";
-import { Banknote, Pause, Printer, ShoppingCart, Undo2 } from "lucide-react";
+import {
+  AlertCircle,
+  Banknote,
+  Pause,
+  Printer,
+  ShoppingCart,
+  Undo2,
+} from "lucide-react";
 
 interface Props {
   cart: CartItemEntity[];
   subtotal: number;
   discountPercent: number;
-  paymentMode: "CASH" | "CREDIT";
+  paymentMode: InvoicePaymentMode;
+  splitCashAmount?: number;
   customerName: string;
   invoiceMode: "SALE" | "RETURN";
   heldCount: number;
@@ -22,7 +33,8 @@ interface Props {
   isShortcutsPaused?: boolean;
   onLoadInvoiceForReturn?: (invoiceId: string) => boolean;
   onSetDiscount: (percent: number) => void;
-  onSetPaymentMode: (mode: "CASH" | "CREDIT") => void;
+  onSetPaymentMode: (mode: InvoicePaymentMode) => void;
+  onSetSplitCashAmount?: (amount: number) => void;
   onSetCustomerName: (name: string) => void;
   updateQty: (key: string, delta: number) => void;
   onToggleUnit: (key: string) => void;
@@ -30,7 +42,6 @@ interface Props {
   onCheckout: () => void;
   onToggleReturn: () => void;
   onHold: () => void;
-  // تفعيل التخطيط الموسّع كامل العرض عند استخدام وضع البحث المنسدل (Dropdown POS)
   isExpanded?: boolean;
 }
 
@@ -39,6 +50,7 @@ export const CartView: React.FC<Props> = ({
   subtotal,
   discountPercent,
   paymentMode,
+  splitCashAmount,
   customerName,
   invoiceMode,
   heldCount,
@@ -48,6 +60,7 @@ export const CartView: React.FC<Props> = ({
   onLoadInvoiceForReturn,
   onSetDiscount,
   onSetPaymentMode,
+  onSetSplitCashAmount,
   onSetCustomerName,
   updateQty,
   onToggleUnit,
@@ -63,12 +76,15 @@ export const CartView: React.FC<Props> = ({
 
   const calcContainerRef = useRef<HTMLDivElement>(null);
 
-  // التحقق من صلاحية المستخدم الحالي لإجراء مرتجعات المبيعات (القيمة الافتراضية الآمنة: false)
   const canProcessReturn = usePosStore(
     (s) => s.currentUser?.permissions.canProcessReturn ?? false,
   );
+  const storeSplitCashAmount = usePosStore((s) => s.splitCashAmount);
+  const storeSetSplitCashAmount = usePosStore((s) => s.setSplitCashAmount);
 
-  // اكتشاف وجود أكثر من صنف مختلف بنفس الاسم الأساسي (LASA) داخل نفس السلة (مع استثناء نفس الصنف كعلبة وشريط)
+  const activeSplitCash = splitCashAmount ?? storeSplitCashAmount;
+  const handleSplitCashChange = onSetSplitCashAmount ?? storeSetSplitCashAmount;
+
   const cartLasaRiskGroups = useMemo(() => {
     const uniqueById = new Map<string, ProductEntity>();
     for (const item of cart) {
@@ -84,13 +100,28 @@ export const CartView: React.FC<Props> = ({
   );
   const total = Number(Math.max(0, subtotal - discountAmount).toFixed(2));
 
+  // حساب تفصيل الدفع المختلط (بالهللة)
+  const totalHalalas = Math.round(total * 100);
+  const splitCashHalalas = Math.max(0, Math.round(activeSplitCash * 100));
+  const splitCreditHalalas = Math.max(0, totalHalalas - splitCashHalalas);
+  const splitCreditAmount = splitCreditHalalas / 100;
+  const isSplitValid =
+    paymentMode !== "SPLIT" ||
+    (Boolean(customerName.trim()) &&
+      totalHalalas > 0 &&
+      splitCashHalalas > 0 &&
+      splitCashHalalas < totalHalalas);
+
+  // المبلغ النقدي المطلوب فعلياً لحاسبة الباقي (كامل الفاتورة في النقدي، أو الجزء النقدي فقط في المختلط)
+  const cashTargetTotal =
+    paymentMode === "SPLIT" ? Math.min(total, splitCashHalalas / 100) : total;
+
   const showCashCalculator =
-    paymentMode === "CASH" &&
+    (paymentMode === "CASH" || paymentMode === "SPLIT") &&
     invoiceMode === "SALE" &&
     cart.length > 0 &&
-    total > 0;
+    cashTargetTotal > 0;
 
-  // تصفير وإغلاق حاسبة الباقي تلقائياً عند إفراغ السلة أو التبديل لوضع آجل/مرتجع
   useEffect(() => {
     if (!showCashCalculator) {
       setCashTenderedInput("");
@@ -98,7 +129,6 @@ export const CartView: React.FC<Props> = ({
     }
   }, [showCashCalculator]);
 
-  // اختصار F8 لفتح/إغلاق الحاسبة العائمة و Esc لإغلاقها أو إغلاق تلميح الاختصارات
   useEffect(() => {
     const handleCalcKeyDown = (e: KeyboardEvent) => {
       if (isShortcutsPaused) return;
@@ -131,7 +161,6 @@ export const CartView: React.FC<Props> = ({
     return () => window.removeEventListener("keydown", handleCalcKeyDown);
   }, [isShortcutsPaused, showCashCalculator, isCalcOpen, isShortcutsHintOpen]);
 
-  // إغلاق الحاسبة العائمة عند النقر خارج لوحة الدفع
   useEffect(() => {
     if (!isCalcOpen) return;
 
@@ -153,7 +182,7 @@ export const CartView: React.FC<Props> = ({
     ? Math.max(0, Number(cashTenderedInput) || 0)
     : 0;
   const diffHalalas =
-    Math.round(tenderedAmount * 100) - Math.round(total * 100);
+    Math.round(tenderedAmount * 100) - Math.round(cashTargetTotal * 100);
   const isCashSufficient = diffHalalas >= 0;
   const changeDue = Math.max(0, diffHalalas) / 100;
   const remainingDue = Math.max(0, -diffHalalas) / 100;
@@ -165,16 +194,13 @@ export const CartView: React.FC<Props> = ({
   };
 
   const handleExactCash = () => {
-    setCashTenderedInput(total.toFixed(2));
+    setCashTenderedInput(cashTargetTotal.toFixed(2));
   };
 
-  // منع تفعيل وضع المرتجع لغير المخولين، مع السماح دائماً بالعودة من وضع المرتجع إلى وضع البيع
   const isReturnToggleDisabled = !canProcessReturn && invoiceMode === "SALE";
-  // منع اعتماد الفاتورة إذا كان النظام في وضع المرتجع وتم تبديل المستخدم لحساب غير مخول
   const isReturnCheckoutBlocked = invoiceMode === "RETURN" && !canProcessReturn;
 
   return (
-    // في الوضع الموسّع (البحث المنسدل) تمتد السلة على كامل عرض الشاشة، بينما تحتفظ بـ w-5/12 في الوضع المقسوم
     <div
       className={
         isExpanded
@@ -182,7 +208,6 @@ export const CartView: React.FC<Props> = ({
           : "w-5/12 p-3 flex flex-col bg-slate-900/20"
       }
     >
-      {/* شريط استرداد الفاتورة الأصلية بالرقم أو الباركود — يظهر فقط لمن يملك صلاحية المرتجع */}
       {canProcessReturn &&
         invoiceMode === "RETURN" &&
         onLoadInvoiceForReturn && (
@@ -193,7 +218,6 @@ export const CartView: React.FC<Props> = ({
           />
         )}
 
-      {/* تنبيه في حال تبديل المستخدم لحساب غير مخول أثناء وجود فاتورة مرتجع مفتوحة */}
       {isReturnCheckoutBlocked && (
         <div className="mb-2 p-2.5 bg-rose-950/40 border border-rose-800 rounded-xl text-rose-300 text-xs font-bold flex items-center justify-between gap-2">
           <span>
@@ -210,7 +234,6 @@ export const CartView: React.FC<Props> = ({
         </div>
       )}
 
-      {/* حاوية السلة ولوحة الدفع: تتوزع أفقياً (السلة يميناً ولوحة الدفع يساراً) في الوضع الموسّع، وتبقى عمودية في الوضع المقسوم */}
       <div
         className={
           isExpanded
@@ -218,7 +241,6 @@ export const CartView: React.FC<Props> = ({
             : "flex-1 min-h-0 flex flex-col"
         }
       >
-        {/* قائمة السلة (بأقصى ارتفاع متاح بعد تحويل الاختصارات والحاسبة إلى نوافذ عائمة) */}
         <div
           className={`flex-1 overflow-y-auto border border-slate-800 rounded-xl bg-slate-900/60 space-y-2 no-scrollbar ${
             isExpanded ? "p-3.5" : "p-2.5"
@@ -244,7 +266,6 @@ export const CartView: React.FC<Props> = ({
           )}
         </div>
 
-        {/* منطقة الدفع السريع المدمجة + الحاسبة العائمة (Popover) — تتحول إلى عمود جانبي مريح في الوضع الموسّع */}
         <div
           ref={calcContainerRef}
           className={
@@ -253,10 +274,9 @@ export const CartView: React.FC<Props> = ({
               : "relative mt-2.5 bg-slate-900 border border-slate-800 rounded-xl p-3 space-y-2 text-xs"
           }
         >
-          {/* الطبقة العائمة لحاسبة الفئات النقدية والباقي */}
           {showCashCalculator && isCalcOpen && (
             <CashChangeCalculatorPopover
-              total={total}
+              total={cashTargetTotal}
               isExpanded={isExpanded}
               cashTenderedInput={cashTenderedInput}
               hasCashInput={hasCashInput}
@@ -270,14 +290,22 @@ export const CartView: React.FC<Props> = ({
             />
           )}
 
-          {/* السطر الأول: العميل + زر المرتجع + أيقونة تلميح اختصارات الكيبورد */}
+          {/* السطر الأول: العميل + زر المرتجع + تلميح الاختصارات */}
           <div className="flex gap-1.5 items-center">
             <input
               type="text"
               value={customerName}
               onChange={(e) => onSetCustomerName(e.target.value)}
-              placeholder="اسم العميل (اختياري)"
-              className="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white outline-none focus:border-blue-500"
+              placeholder={
+                paymentMode === "SPLIT"
+                  ? "اسم العميل (إلزامي للدفع المختلط)"
+                  : "اسم العميل (اختياري)"
+              }
+              className={`flex-1 bg-slate-800 border rounded-lg px-2.5 py-1.5 text-white outline-none ${
+                paymentMode === "SPLIT" && !customerName.trim()
+                  ? "border-amber-500/90 focus:border-amber-400"
+                  : "border-slate-700 focus:border-blue-500"
+              }`}
             />
             <button
               type="button"
@@ -306,8 +334,8 @@ export const CartView: React.FC<Props> = ({
             />
           </div>
 
-          {/* السطر الثاني: طريقة الدفع + الخصم */}
-          <div className="flex gap-2">
+          {/* السطر الثاني: طريقة الدفع (نقدي / آجل / مختلط) + الخصم */}
+          <div className="flex gap-1.5">
             <button
               type="button"
               onClick={() => onSetPaymentMode("CASH")}
@@ -328,23 +356,95 @@ export const CartView: React.FC<Props> = ({
                   : "bg-slate-800 text-slate-400 hover:bg-slate-700"
               }`}
             >
-              آجل (ذمم)
+              آجل
             </button>
-            <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => onSetPaymentMode("SPLIT")}
+              title="دفع مختلط: جزء نقدي والباقي آجل على ذمة العميل"
+              className={`flex-1 py-1.5 rounded-lg font-bold transition ${
+                paymentMode === "SPLIT"
+                  ? "bg-purple-600 text-white"
+                  : "bg-slate-800 text-slate-400 hover:bg-slate-700"
+              }`}
+            >
+              مختلط
+            </button>
+            <div className="flex items-center gap-1 shrink-0">
               <input
                 type="number"
                 min={0}
                 max={100}
                 value={discountPercent}
                 onChange={(e) => onSetDiscount(Number(e.target.value) || 0)}
-                className="w-14 bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-center text-white font-mono outline-none"
+                className="w-12 bg-slate-800 border border-slate-700 rounded-lg px-1.5 py-1.5 text-center text-white font-mono outline-none"
                 title="خصم %"
               />
-              <span className="text-slate-500">%خصم</span>
+              <span className="text-slate-500 text-[11px]">%</span>
             </div>
           </div>
 
-          {/* تفاصيل الفرعي والخصم عند الحاجة فقط لتوفير المساحة */}
+          {/* لوحة تقسيم الدفع المختلط (نقدي + آجل فقط) */}
+          {paymentMode === "SPLIT" && (
+            <div className="p-2.5 rounded-xl bg-purple-950/35 border border-purple-700/60 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[11px] font-bold text-purple-200 shrink-0">
+                  {invoiceMode === "RETURN"
+                    ? "المسترد نقداً:"
+                    : "المدفوع نقداً:"}
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={0}
+                    max={total}
+                    step="any"
+                    dir="ltr"
+                    value={activeSplitCash > 0 ? activeSplitCash : ""}
+                    onChange={(e) =>
+                      handleSplitCashChange(Number(e.target.value) || 0)
+                    }
+                    placeholder="0.00"
+                    className="w-24 bg-slate-950 border border-purple-600/80 focus:border-purple-400 rounded-lg px-2 py-1 text-left font-mono font-bold text-white outline-none"
+                  />
+                  {total > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleSplitCashChange(Number((total / 2).toFixed(2)))
+                      }
+                      className="px-2 py-1 rounded-lg bg-purple-900/70 hover:bg-purple-800 border border-purple-600/60 text-purple-200 text-[10px] font-bold transition"
+                    >
+                      50%
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between text-[11px] pt-1 border-t border-purple-800/50">
+                <span className="text-amber-300 font-bold">
+                  {invoiceMode === "RETURN"
+                    ? "المخصوم من الذمة:"
+                    : "المتبقي آجل (ذمم):"}
+                </span>
+                <span className="font-mono font-extrabold text-amber-300">
+                  {splitCreditAmount.toFixed(2)} ر.س
+                </span>
+              </div>
+
+              {!isSplitValid && cart.length > 0 && (
+                <div className="text-[10.5px] text-amber-300 flex items-center gap-1">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {!customerName.trim()
+                      ? "أدخل اسم العميل لتقييد الجزء الآجل على حسابه."
+                      : "أدخل مبلغاً نقدياً أكبر من 0 وأقل من صافي الفاتورة."}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
           {discountPercent > 0 && (
             <div className="flex justify-between text-[11px] text-slate-400">
               <span>
@@ -357,11 +457,9 @@ export const CartView: React.FC<Props> = ({
             </div>
           )}
 
-          {/* سطر الصافي المطلوب + زر تشغيل الحاسبة العائمة [F8] */}
           <div className="flex justify-between items-center gap-2 pt-1.5 border-t border-slate-800">
             <div className="flex items-center gap-2">
               <span className="font-bold text-slate-300">الصافي:</span>
-              {/* تكبير خط الصافي النهائي تلقائياً في الوضع الموسّع لسهولة القراءة */}
               <span
                 className={`font-extrabold font-mono text-emerald-400 ${
                   isExpanded ? "text-2xl" : "text-lg"
@@ -402,7 +500,6 @@ export const CartView: React.FC<Props> = ({
             )}
           </div>
 
-          {/* أزرار التنفيذ السريع */}
           <div className="flex gap-2">
             <button
               type="button"

@@ -65,6 +65,10 @@ const bootstrapSQLiteTables = async (db: Database) => {
       performed_by_user_id TEXT,
       performed_by_name TEXT,
       return_source_invoice_id TEXT,
+      total_amount REAL NOT NULL,
+      cash_paid_amount REAL,
+      credit_amount REAL,
+      total_cost_amount REAL DEFAULT 0 NOT NULL,
       branch_id TEXT DEFAULT 'MAIN_BRANCH' NOT NULL
     );
   `);
@@ -242,6 +246,9 @@ const bootstrapSQLiteTables = async (db: Database) => {
     "ALTER TABLE invoices ADD COLUMN shift_id TEXT;",
     "ALTER TABLE invoices ADD COLUMN performed_by_user_id TEXT;",
     "ALTER TABLE invoices ADD COLUMN performed_by_name TEXT;",
+    "ALTER TABLE invoices ADD COLUMN return_source_invoice_id TEXT;",
+    "ALTER TABLE invoices ADD COLUMN cash_paid_amount REAL;",
+    "ALTER TABLE invoices ADD COLUMN credit_amount REAL;",
     // أعمدة جدول الورديات (shifts)
     "ALTER TABLE shifts ADD COLUMN credit_returns_total REAL NOT NULL DEFAULT 0;",
     "ALTER TABLE shifts ADD COLUMN debt_collections_total REAL NOT NULL DEFAULT 0;",
@@ -261,8 +268,6 @@ const bootstrapSQLiteTables = async (db: Database) => {
     "ALTER TABLE ledger_payments ADD COLUMN performed_by_name TEXT;",
     // عمود ربط فاتورة الشراء بأمر الشراء المصدر (purchase_invoices)
     "ALTER TABLE purchase_invoices ADD COLUMN purchase_order_id TEXT;",
-
-    "ALTER TABLE invoices ADD COLUMN return_source_invoice_id TEXT;",
   ];
   for (const stmt of safeAlterStatements) {
     try {

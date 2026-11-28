@@ -4,7 +4,10 @@ import {
   BatchEntity,
   ProductEntity,
 } from "../../domain/entities";
-import { InvoiceEntity } from "../../domain/entities/Invoice";
+import {
+  InvoiceEntity,
+  InvoicePaymentMode,
+} from "../../domain/entities/Invoice";
 import { IProductRepository } from "../../domain/repositories/IProductRepository";
 import { IInvoiceRepository } from "../../domain/repositories/IInvoiceRepository";
 import { IBatchRepository } from "../../domain/repositories/IBatchRepository";
@@ -18,6 +21,7 @@ export interface CheckoutAuditContext {
   performedByUserId?: string;
   performedByName?: string;
   returnSourceInvoiceId?: string;
+  splitCashAmount?: number;
 }
 
 export class CompleteCheckoutUseCase {
@@ -37,7 +41,7 @@ export class CompleteCheckoutUseCase {
     discountPercent: number,
     customerName: string,
     invoiceType: "SALE" | "RETURN" = "SALE",
-    paymentMode: "CASH" | "CREDIT" = "CASH",
+    paymentMode: InvoicePaymentMode = "CASH",
     auditContext?: CheckoutAuditContext,
   ): Promise<InvoiceEntity> {
     if (cart.length === 0) {
@@ -97,8 +101,45 @@ export class CompleteCheckoutUseCase {
       cart.reduce((sum, item) => sum + item.unitPrice * item.qty, 0).toFixed(2),
     );
     const safeDiscount = Math.min(100, Math.max(0, discountPercent));
-    const discountAmount = (subtotal * safeDiscount) / 100;
-    const totalAmount = Number((subtotal - discountAmount).toFixed(2));
+    const discountAmount = Number(((subtotal * safeDiscount) / 100).toFixed(2));
+    const totalAmount = Number(
+      Math.max(0, subtotal - discountAmount).toFixed(2),
+    );
+
+    // التحقق المحاسبي الصارم من تفصيل الدفع (نقدي / آجل / مختلط نقدي+آجل)
+    const totalHalalas = Math.round(totalAmount * 100);
+    let cashPaidAmount = 0;
+    let creditAmount = 0;
+
+    if (paymentMode === "CASH") {
+      cashPaidAmount = totalHalalas / 100;
+      creditAmount = 0;
+    } else if (paymentMode === "CREDIT") {
+      cashPaidAmount = 0;
+      creditAmount = totalHalalas / 100;
+    } else {
+      if (!customerName.trim()) {
+        throw new Error(
+          "في الدفع المختلط يجب إدخال اسم العميل لتقييد الجزء الآجل على حسابه.",
+        );
+      }
+
+      const cashHalalas = Math.round(
+        Number(auditContext?.splitCashAmount ?? 0) * 100,
+      );
+      if (
+        totalHalalas <= 0 ||
+        cashHalalas <= 0 ||
+        cashHalalas >= totalHalalas
+      ) {
+        throw new Error(
+          `في الدفع المختلط يجب أن يكون المبلغ المدفوع نقداً أكبر من 0 وأقل من الصافي (${totalAmount.toFixed(2)} ر.س).`,
+        );
+      }
+
+      cashPaidAmount = cashHalalas / 100;
+      creditAmount = (totalHalalas - cashHalalas) / 100;
+    }
 
     let totalCostAmount = 0;
     const enrichedItems: CartItemEntity[] = [];
@@ -241,6 +282,8 @@ export class CompleteCheckoutUseCase {
       subtotal,
       discountPercent: safeDiscount,
       totalAmount,
+      cashPaidAmount,
+      creditAmount,
       totalCostAmount,
       netProfit,
       items: enrichedItems,

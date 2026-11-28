@@ -4,6 +4,10 @@ import {
   ProductEntity,
 } from "../../../domain/entities";
 import {
+  InvoicePaymentMode,
+  resolveInvoicePaymentBreakdown,
+} from "../../../domain/entities/Invoice";
+import {
   computeInvoiceReturnSummary,
   formatStripsLabel,
 } from "../../../domain/utils/returnTracker";
@@ -40,6 +44,7 @@ export type PosCartSlice = Pick<
   | "invoiceMode"
   | "returnSourceInvoiceId"
   | "paymentMode"
+  | "splitCashAmount"
   | "discountPercent"
   | "customerName"
   | "selectedProductForAlternatives"
@@ -48,6 +53,7 @@ export type PosCartSlice = Pick<
   | "setInvoiceMode"
   | "toggleReturnMode"
   | "setPaymentMode"
+  | "setSplitCashAmount"
   | "setDiscountPercent"
   | "setCustomerName"
   | "setSelectedProductForAlternatives"
@@ -122,6 +128,7 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
     invoiceMode: "SALE",
     returnSourceInvoiceId: null,
     paymentMode: "CASH",
+    splitCashAmount: 0,
     discountPercent: 0,
     customerName: "",
     selectedProductForAlternatives: null,
@@ -129,6 +136,7 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
     lastPrintedInvoice: null,
 
     setInvoiceMode: (invoiceMode) => {
+      // منع التحويل إلى وضع المرتجع إذا لم يمتلك المستخدم الحالي صلاحية إجراء المرتجعات
       if (
         invoiceMode === "RETURN" &&
         !get().currentUser?.permissions.canProcessReturn
@@ -154,6 +162,7 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
     toggleReturnMode: () => {
       const nextMode = get().invoiceMode === "SALE" ? "RETURN" : "SALE";
 
+      // التحقق من صلاحية المرتجع قبل السماح بالتبديل من البيع إلى المرتجع (زر الواجهة أو اختصار F6)
       if (
         nextMode === "RETURN" &&
         !get().currentUser?.permissions.canProcessReturn
@@ -182,20 +191,35 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
       });
     },
 
-    setPaymentMode: (paymentMode) => set({ paymentMode }),
+    setPaymentMode: (paymentMode) =>
+      set((state) => ({
+        paymentMode,
+        splitCashAmount: paymentMode === "SPLIT" ? state.splitCashAmount : 0,
+      })),
+
+    setSplitCashAmount: (amount) =>
+      set({
+        splitCashAmount: Number(Math.max(0, Number(amount) || 0).toFixed(2)),
+      }),
+
     setDiscountPercent: (discountPercent) =>
       set({ discountPercent: Math.min(100, Math.max(0, discountPercent)) }),
+
     setCustomerName: (customerName) => set({ customerName }),
+
     setSelectedProductForAlternatives: (selectedProductForAlternatives) =>
       set({ selectedProductForAlternatives }),
+
     setPendingControlledItem: (pendingControlledItem) =>
       set({ pendingControlledItem }),
+
     setLastPrintedInvoice: (lastPrintedInvoice) => set({ lastPrintedInvoice }),
 
     requestAddToCart: (product, unit) => {
       const { invoiceMode, returnSourceInvoiceId, invoices, cart } = get();
       let expiredWarningBatch: BatchEntity | null = null;
 
+      // التحقق من حدود الفاتورة الأصلية في حال كانت السلة في وضع مرتجع مرتبط بفاتورة بيع
       if (invoiceMode === "RETURN" && returnSourceInvoiceId) {
         const sourceInvoice = invoices.find(
           (inv) => inv.id === returnSourceInvoiceId && inv.type === "SALE",
@@ -230,6 +254,7 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
         }
       }
 
+      // التحقق من توفر الرصيد وصلاحية التشغيلات قبل الإضافة في حالة البيع
       if (invoiceMode === "SALE") {
         const totalAvailableStrips = getTotalAvailableStrips(product);
         const neededStrips = unit === "pack" ? product.stripsPerPack : 1;
@@ -246,6 +271,7 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
           return;
         }
 
+        // فحص الصلاحية المنتهية وإطلاق نغمة التحذير (Buzzer)
         const expiryStatus = inspectProductExpiry(product);
         if (expiryStatus.allExpired && expiryStatus.earliestExpiredBatch) {
           SoundFeedbackService.playWarningBuzzer();
@@ -262,6 +288,7 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
           expiredWarningBatch = expiryStatus.earliestExpiredBatch;
         }
 
+        // إذا كان الدواء مراقباً، يجب فتح نافذة توثيق الوصفة الطبية إجبارياً
         if (product.isControlled) {
           set({ pendingControlledItem: { product, unit } });
           return;
@@ -419,6 +446,7 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
         invoiceMode: "SALE",
         returnSourceInvoiceId: null,
         paymentMode: "CASH",
+        splitCashAmount: 0,
       });
     },
 
@@ -427,6 +455,7 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
 
       if (parsed.kind === "EMPTY") return false;
 
+      // إذا كان الباركود الممسوح يعود لفاتورة سابقة (INV-)، يتم تمريره لدالة الاسترداد المحمية بصلاحية المرتجع
       if (parsed.kind === "INVOICE") {
         return get().loadInvoiceForReturn(parsed.code);
       }
@@ -452,6 +481,7 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
         get().cart !== prevCart || get().pendingControlledItem !== prevPending;
       const notificationChanged = get().notification !== prevNotification;
 
+      // لا نُغطّي رسائل الخطأ أو تحذيرات الصلاحية الصادرة من requestAddToCart
       if (accepted && !notificationChanged) {
         set({
           notification: {
@@ -466,6 +496,7 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
     },
 
     loadInvoiceForReturn: (invoiceQuery) => {
+      // التحقق من صلاحية المرتجع قبل السماح باسترداد أي فاتورة بالرقم أو الباركود
       if (!get().currentUser?.permissions.canProcessReturn) {
         SoundFeedbackService.playWarningBuzzer();
         set({
@@ -511,13 +542,49 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
         return false;
       }
 
+      const restoredSubtotal = Number(
+        restoredItems
+          .reduce((sum, item) => sum + item.unitPrice * item.qty, 0)
+          .toFixed(2),
+      );
+      const restoredDiscount = Number(
+        ((restoredSubtotal * targetInvoice.discountPercent) / 100).toFixed(2),
+      );
+      const restoredTotal = Number(
+        Math.max(0, restoredSubtotal - restoredDiscount).toFixed(2),
+      );
+
+      let restoredPaymentMode: InvoicePaymentMode = targetInvoice.paymentMode;
+      let restoredSplitCash = 0;
+
+      // احتساب توزيع الدفع المختلط نسبياً عند استرداد فاتورة مختلطة (كلياً أو جزئياً)
+      if (targetInvoice.paymentMode === "SPLIT") {
+        const originalBreakdown = resolveInvoicePaymentBreakdown(targetInvoice);
+        const ratio =
+          targetInvoice.totalAmount > 0
+            ? Math.min(1, restoredTotal / targetInvoice.totalAmount)
+            : 0;
+        const proportionalCash = Number(
+          (originalBreakdown.cashAmount * ratio).toFixed(2),
+        );
+
+        if (proportionalCash > 0 && proportionalCash < restoredTotal) {
+          restoredSplitCash = proportionalCash;
+        } else if (proportionalCash >= restoredTotal && restoredTotal > 0) {
+          restoredPaymentMode = "CASH";
+        } else {
+          restoredPaymentMode = "CREDIT";
+        }
+      }
+
       set({
         invoiceMode: "RETURN",
         returnSourceInvoiceId: targetInvoice.id,
         cart: restoredItems,
         customerName: targetInvoice.customerName,
         discountPercent: targetInvoice.discountPercent,
-        paymentMode: targetInvoice.paymentMode,
+        paymentMode: restoredPaymentMode,
+        splitCashAmount: restoredSplitCash,
         interactionAlerts: [],
         notification: {
           type: "warning",
@@ -540,6 +607,7 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
         return;
       }
 
+      // الحفاظ على ترتيب التبويبات المرقّمة (زبون 1، زبون 2...) بإضافة التبويب الجديد في النهاية
       const nextTabNumber = heldInvoices.length + 1;
       const newHeldInvoice = buildHeldInvoiceEntry(
         cart,
@@ -580,6 +648,8 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
         customerName: invoiceToResume.customerName,
         invoiceMode: "SALE",
         returnSourceInvoiceId: null,
+        paymentMode: "CASH",
+        splitCashAmount: 0,
         discountPercent: 0,
         interactionAlerts,
         heldInvoices: nextHeldInvoices,
@@ -600,12 +670,14 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
         invoiceMode,
         returnSourceInvoiceId,
         paymentMode,
+        splitCashAmount,
         clearCart,
         loadInitialData,
         currentUser,
         shifts,
       } = get();
 
+      // قفل محاسبي: منع إتمام أي فاتورة بيع أو مرتجع والوردية مغلقة
       const openShift = shifts.find((s) => s.status === "OPEN");
       if (!openShift) {
         SoundFeedbackService.playWarningBuzzer();
@@ -619,6 +691,7 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
         return null;
       }
 
+      // طبقة حماية أخيرة: منع إتمام المرتجع إذا تم تبديل المستخدم لحساب لا يملك الصلاحية قبل الضغط على F1
       if (
         invoiceMode === "RETURN" &&
         !currentUser?.permissions.canProcessReturn
@@ -645,6 +718,47 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
         return null;
       }
 
+      // التحقق السريع من شروط الدفع المختلط (اسم العميل + جزء نقدي صالح أكبر من 0 وأقل من الصافي)
+      if (paymentMode === "SPLIT") {
+        const subtotal = Number(
+          cart
+            .reduce((sum, item) => sum + item.unitPrice * item.qty, 0)
+            .toFixed(2),
+        );
+        const discountVal = Number(
+          (
+            (subtotal * Math.min(100, Math.max(0, discountPercent))) /
+            100
+          ).toFixed(2),
+        );
+        const total = Number(Math.max(0, subtotal - discountVal).toFixed(2));
+
+        if (!customerName.trim()) {
+          SoundFeedbackService.playWarningBuzzer();
+          set({
+            notification: {
+              type: "error",
+              message:
+                "في الدفع المختلط يجب إدخال اسم العميل لتقييد الجزء الآجل على ذمته.",
+            },
+          });
+          return null;
+        }
+
+        const totalHalalas = Math.round(total * 100);
+        const cashHalalas = Math.round(splitCashAmount * 100);
+        if (cashHalalas <= 0 || cashHalalas >= totalHalalas) {
+          SoundFeedbackService.playWarningBuzzer();
+          set({
+            notification: {
+              type: "error",
+              message: `أدخل مبلغاً نقدياً جزئياً أكبر من 0 وأقل من صافي الفاتورة (${total.toFixed(2)} ر.س) أو اختر نقدي/آجل.`,
+            },
+          });
+          return null;
+        }
+      }
+
       try {
         const useCase = new CompleteCheckoutUseCase(
           productRepo,
@@ -666,6 +780,8 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
               invoiceMode === "RETURN"
                 ? returnSourceInvoiceId || undefined
                 : undefined,
+            splitCashAmount:
+              paymentMode === "SPLIT" ? splitCashAmount : undefined,
           },
         );
 

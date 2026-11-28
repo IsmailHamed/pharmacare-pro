@@ -1,4 +1,9 @@
-import { InvoiceEntity } from "../../../../domain/entities/Invoice";
+import {
+  InvoiceEntity,
+  InvoicePaymentMode,
+  getInvoicePaymentModeLabel,
+  resolveInvoicePaymentBreakdown,
+} from "../../../../domain/entities/Invoice";
 import { FilterPillOption } from "../../common/table/FilterPills";
 import {
   SortAccessors,
@@ -9,7 +14,7 @@ import { TableColumnDef } from "../../common/table/useTableColumns";
 import { TableExportColumn } from "../../common/table/TableExportButton";
 
 export type InvoiceTypeFilter = "ALL" | "SALE" | "RETURN";
-export type InvoicePaymentFilter = "ALL" | "CASH" | "CREDIT";
+export type InvoicePaymentFilter = "ALL" | InvoicePaymentMode;
 
 // مفاتيح الأعمدة القابلة للفرز والتحكم في الظهور داخل سجل فواتير الصندوق
 export type InvoiceSortKey =
@@ -59,7 +64,19 @@ export const INVOICE_EXPORT_COLUMNS: readonly TableExportColumn<
   {
     columnId: "paymentMode",
     header: "طريقة الدفع",
-    getValue: (inv) => (inv.paymentMode === "CASH" ? "نقدي" : "آجل"),
+    getValue: (inv) => getInvoicePaymentModeLabel(inv.paymentMode),
+  },
+  {
+    columnId: "paymentMode",
+    header: "الجزء النقدي (ر.س)",
+    getValue: (inv) =>
+      resolveInvoicePaymentBreakdown(inv).cashAmount.toFixed(2),
+  },
+  {
+    columnId: "paymentMode",
+    header: "الجزء الآجل / الذمم (ر.س)",
+    getValue: (inv) =>
+      resolveInvoicePaymentBreakdown(inv).creditAmount.toFixed(2),
   },
   {
     columnId: "customerName",
@@ -113,6 +130,7 @@ export const PAYMENT_FILTER_OPTIONS: readonly FilterPillOption<InvoicePaymentFil
     { id: "ALL", label: "كل طرق الدفع", tone: "slate" },
     { id: "CASH", label: "نقدي", tone: "sky" },
     { id: "CREDIT", label: "آجل (ذمم)", tone: "amber" },
+    { id: "SPLIT", label: "مختلط", tone: "purple" },
   ];
 
 // دوال استخراج قيم الأعمدة للفرز (مُعرّفة خارج المكوّن للحفاظ على ثبات المرجع)
@@ -122,7 +140,7 @@ export const INVOICE_SORT_ACCESSORS: SortAccessors<
 > = {
   createdAt: (inv) => new Date(inv.createdAt),
   type: (inv) => (inv.type === "SALE" ? "فاتورة بيع" : "فاتورة مرتجع"),
-  paymentMode: (inv) => (inv.paymentMode === "CASH" ? "نقدي" : "آجل"),
+  paymentMode: (inv) => getInvoicePaymentModeLabel(inv.paymentMode),
   customerName: (inv) => inv.customerName || "عميل نقدي",
   performedByName: (inv) => inv.performedByName || null,
   itemsCount: (inv) => inv.items.length,

@@ -1,4 +1,8 @@
-import { InvoiceEntity } from "../../domain/entities/Invoice";
+import {
+  InvoiceEntity,
+  getInvoicePaymentModeLabel,
+  resolveInvoicePaymentBreakdown,
+} from "../../domain/entities/Invoice";
 import { SettingsService } from "../config/SettingsService";
 import { isTauriDesktop } from "../db/connection";
 
@@ -11,6 +15,9 @@ export const formatThermalReceiptText = (invoice: InvoiceEntity): string => {
   const doubleDivider = "========================================";
   const dateStr = new Date(invoice.createdAt).toLocaleString("ar-SA");
   const discountVal = (invoice.subtotal * invoice.discountPercent) / 100;
+  const { cashAmount, creditAmount } = resolveInvoicePaymentBreakdown(invoice);
+  const showSplitBreakdown = cashAmount > 0 && creditAmount > 0;
+  const isReturn = invoice.type === "RETURN";
 
   const lines: string[] = [doubleDivider, `      ${settings.pharmacyName}`];
 
@@ -29,9 +36,9 @@ export const formatThermalReceiptText = (invoice: InvoiceEntity): string => {
     `رقم الفاتورة : ${invoice.id}`,
     `التاريخ      : ${dateStr}`,
     `العميل       : ${invoice.customerName || "عميل نقدي"}`,
-    `النوع / الدفع: ${invoice.type === "SALE" ? "فاتورة بيع" : "مرتجع"} (${
-      invoice.paymentMode === "CASH" ? "نقدي" : "آجل"
-    })`,
+    `النوع / الدفع: ${isReturn ? "مرتجع" : "فاتورة بيع"} (${getInvoicePaymentModeLabel(
+      invoice.paymentMode,
+    )})`,
     divider,
     "الصنف (الوحدة)            الكمية × السعر = الإجمالي",
     divider,
@@ -57,9 +64,16 @@ export const formatThermalReceiptText = (invoice: InvoiceEntity): string => {
   lines.push(
     doubleDivider,
     `الصافي المطلوب  : ${invoice.totalAmount.toFixed(2)} ر.س`,
-    doubleDivider,
-    `         *${invoice.id}*`,
   );
+
+  if (showSplitBreakdown) {
+    lines.push(
+      `${isReturn ? "المسترد نقداً   " : "المدفوع نقداً   "}: ${cashAmount.toFixed(2)} ر.س`,
+      `${isReturn ? "المخصوم من الذمم" : "المتبقي آجل     "}: ${creditAmount.toFixed(2)} ر.س`,
+    );
+  }
+
+  lines.push(doubleDivider, `         *${invoice.id}*`);
 
   if (settings.receiptFooter) {
     lines.push(divider, settings.receiptFooter);

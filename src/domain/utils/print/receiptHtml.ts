@@ -116,7 +116,7 @@ export function buildSampleReceiptHtml(params: {
 }
 
 /**
- * توليد مستند HTML معزول لطباعة فاتورة نقطة البيع بالمقاس الدقيق (58mm أو 80mm) مع باركود المرتجع
+ * توليد مستند HTML معزول لطباعة فاتورة نقطة البيع بالمقاس الدقيق (58mm أو 80mm) مع باركود المرتجع وتفصيل الدفع المختلط
  */
 export function buildInvoiceReceiptHtml(
   input: InvoiceReceiptRenderInput,
@@ -127,6 +127,13 @@ export function buildInvoiceReceiptHtml(
   const scale = Math.max(0.85, Math.min(1.25, config.fontScale));
   const discountValue = (input.subtotal * input.discountPercent) / 100;
   const invoiceBarcodeSvg = buildBarcodeSvgMarkup(input.invoiceId);
+
+  const showSplitBreakdown =
+    input.cashPaidAmount !== undefined &&
+    input.creditAmount !== undefined &&
+    input.cashPaidAmount > 0 &&
+    input.creditAmount > 0;
+  const isReturnReceipt = input.typeLabel.includes("مرتجع");
 
   const itemsHtml = input.items
     .map(
@@ -237,6 +244,18 @@ export function buildInvoiceReceiptHtml(
       <span>الصافي النهائي:</span>
       <span class="mono">${input.totalAmount.toFixed(2)} ر.س</span>
     </div>
+    ${
+      showSplitBreakdown
+        ? `<div class="row sub" style="margin-top:1mm;">
+            <span>${isReturnReceipt ? "المسترد نقداً:" : "المدفوع نقداً:"}</span>
+            <b class="mono">${input.cashPaidAmount!.toFixed(2)} ر.س</b>
+          </div>
+          <div class="row sub">
+            <span>${isReturnReceipt ? "المخصوم من الذمم:" : "المتبقي آجل (ذمم):"}</span>
+            <b class="mono">${input.creditAmount!.toFixed(2)} ر.س</b>
+          </div>`
+        : ""
+    }
   </div>
 
   <div class="sep"></div>

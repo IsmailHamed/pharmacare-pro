@@ -1,7 +1,7 @@
 import { CURRENT_BRANCH_ID } from "../db/database";
 import { isTauriDesktop, sqliteRaw } from "../db/connection";
 import { BackupSnapshotData } from "./backupValidator";
-
+import { resolveInvoicePaymentBreakdown } from "../../domain/entities/Invoice";
 /**
  * كتابة كامل الجداول داخل pharmacare.db على سطح المكتب ضمن Transaction ذرية واحدة
  * (تُستخدم في كلٍ من الاستعادة من ملف وإعادة ضبط المصنع)
@@ -79,14 +79,19 @@ export async function writeSnapshotToDesktopSQLite(
       }
     }
 
-    // 2. فواتير المبيعات والمرتجعات (مع أعمدة التوثيق الرقابي وربط المرتجع بالأصل)
+    // 2. فواتير المبيعات والمرتجعات (مع تفصيل الدفع المختلط والتوثيق الرقابي وربط المرتجع)
     for (const inv of payload.invoices) {
+      const { cashAmount, creditAmount } = resolveInvoicePaymentBreakdown(inv);
       await sqliteRaw.execute(
         `INSERT OR REPLACE INTO invoices (
           id, type, payment_mode, customer_name, subtotal, discount_percent,
-          total_amount, total_cost_amount, net_profit, items_json, created_at,
-          shift_id, performed_by_user_id, performed_by_name, return_source_invoice_id, branch_id
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16);`,
+          total_amount, cash_paid_amount, credit_amount, total_cost_amount,
+          net_profit, items_json, created_at, shift_id, performed_by_user_id,
+          performed_by_name, return_source_invoice_id, branch_id
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8, $9,
+          $10, $11, $12, $13, $14, $15, $16, $17, $18
+        );`,
         [
           inv.id,
           inv.type,
@@ -95,6 +100,8 @@ export async function writeSnapshotToDesktopSQLite(
           inv.subtotal,
           inv.discountPercent,
           inv.totalAmount,
+          cashAmount,
+          creditAmount,
           inv.totalCostAmount ?? 0,
           inv.netProfit ?? 0,
           JSON.stringify(inv.items),

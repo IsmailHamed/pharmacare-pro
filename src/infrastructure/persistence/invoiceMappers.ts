@@ -1,4 +1,3 @@
-import { InvoiceEntity } from "../../domain/entities/Invoice";
 import {
   CashExpenseEntity,
   ControlledDrugLogEntity,
@@ -7,6 +6,11 @@ import {
   ShiftSummaryEntity,
   SyncQueueItemEntity,
 } from "../../domain/entities";
+import {
+  InvoiceEntity,
+  InvoicePaymentMode,
+  resolveInvoicePaymentBreakdown,
+} from "../../domain/entities/Invoice";
 
 /**
  * المعادلة المحاسبية الموحدة لحساب النقد المتوقع في درج الكاشير:
@@ -38,30 +42,48 @@ export const recalculateShiftExpectedCash = (
   );
 };
 
-export const mapInvoiceRow = (r: Record<string, unknown>): InvoiceEntity => ({
-  id: String(r.id),
-  type: String(r.type) as "SALE" | "RETURN",
-  paymentMode: String(r.payment_mode) as "CASH" | "CREDIT",
-  customerName: String(r.customer_name),
-  subtotal: Number(r.subtotal),
-  discountPercent: Number(r.discount_percent),
-  totalAmount: Number(r.total_amount),
-  totalCostAmount: Number(r.total_cost_amount),
-  netProfit: Number(r.net_profit),
-  items: JSON.parse(String(r.items_json || "[]")),
-  createdAt: String(r.created_at),
-  shiftId: r.shift_id ? String(r.shift_id) : undefined,
-  performedByUserId: r.performed_by_user_id
-    ? String(r.performed_by_user_id)
-    : undefined,
-  performedByName: r.performed_by_name
-    ? String(r.performed_by_name)
-    : undefined,
-  returnSourceInvoiceId: r.return_source_invoice_id
-    ? String(r.return_source_invoice_id)
-    : undefined,
-  branchId: String(r.branch_id),
-});
+export const mapInvoiceRow = (r: Record<string, unknown>): InvoiceEntity => {
+  const paymentMode = String(r.payment_mode) as InvoicePaymentMode;
+  const totalAmount = Number(r.total_amount);
+  const hasCashCol =
+    r.cash_paid_amount !== null && r.cash_paid_amount !== undefined;
+  const hasCreditCol =
+    r.credit_amount !== null && r.credit_amount !== undefined;
+
+  const breakdown = resolveInvoicePaymentBreakdown({
+    paymentMode,
+    totalAmount,
+    cashPaidAmount: hasCashCol ? Number(r.cash_paid_amount) : undefined,
+    creditAmount: hasCreditCol ? Number(r.credit_amount) : undefined,
+  });
+
+  return {
+    id: String(r.id),
+    type: String(r.type) as "SALE" | "RETURN",
+    paymentMode,
+    customerName: String(r.customer_name),
+    subtotal: Number(r.subtotal),
+    discountPercent: Number(r.discount_percent),
+    totalAmount,
+    cashPaidAmount: breakdown.cashAmount,
+    creditAmount: breakdown.creditAmount,
+    totalCostAmount: Number(r.total_cost_amount),
+    netProfit: Number(r.net_profit),
+    items: JSON.parse(String(r.items_json || "[]")),
+    createdAt: String(r.created_at),
+    shiftId: r.shift_id ? String(r.shift_id) : undefined,
+    performedByUserId: r.performed_by_user_id
+      ? String(r.performed_by_user_id)
+      : undefined,
+    performedByName: r.performed_by_name
+      ? String(r.performed_by_name)
+      : undefined,
+    returnSourceInvoiceId: r.return_source_invoice_id
+      ? String(r.return_source_invoice_id)
+      : undefined,
+    branchId: String(r.branch_id),
+  };
+};
 
 export const mapPurchaseInvoiceRow = (
   r: Record<string, unknown>,

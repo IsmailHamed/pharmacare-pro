@@ -1,6 +1,9 @@
 import React, { useMemo, useState } from "react";
 import { usePosStore } from "../../../application/store/usePosStore";
-import { InvoiceEntity } from "../../../domain/entities/Invoice";
+import {
+  InvoiceEntity,
+  resolveInvoicePaymentBreakdown,
+} from "../../../domain/entities/Invoice";
 import {
   InvoiceReturnSummary,
   computeInvoiceReturnSummary,
@@ -519,28 +522,46 @@ export const InvoicesHistoryTab: React.FC<Props> = ({
                   </td>
                 )}
 
-                {columnsState.isVisible("paymentMode") && (
-                  <td className="py-3 px-3 text-center whitespace-nowrap">
-                    <span
-                      className={`text-[10px] px-2 py-0.5 rounded-full font-bold inline-flex items-center gap-1 border ${
-                        inv.paymentMode === "CASH"
-                          ? "bg-sky-950 text-sky-300 border-sky-800"
-                          : "bg-amber-950 text-amber-300 border-amber-800"
-                      }`}
-                    >
-                      {inv.paymentMode === "CASH" ? (
-                        <>
-                          <Banknote className="w-3 h-3" /> نقدي
-                        </>
-                      ) : (
-                        <>
-                          <CreditCard className="w-3 h-3" /> آجل
-                        </>
-                      )}
-                    </span>
-                  </td>
-                )}
-
+                {columnsState.isVisible("paymentMode") &&
+                  (() => {
+                    const breakdown = resolveInvoicePaymentBreakdown(inv);
+                    return (
+                      <td className="py-3 px-3 text-center whitespace-nowrap">
+                        <div className="inline-flex flex-col items-center gap-0.5">
+                          <span
+                            className={`text-[10px] px-2 py-0.5 rounded-full font-bold inline-flex items-center gap-1 border ${
+                              inv.paymentMode === "CASH"
+                                ? "bg-sky-950 text-sky-300 border-sky-800"
+                                : inv.paymentMode === "CREDIT"
+                                  ? "bg-amber-950 text-amber-300 border-amber-800"
+                                  : "bg-purple-950 text-purple-300 border-purple-800"
+                            }`}
+                          >
+                            {inv.paymentMode === "CASH" ? (
+                              <>
+                                <Banknote className="w-3 h-3" /> نقدي
+                              </>
+                            ) : inv.paymentMode === "CREDIT" ? (
+                              <>
+                                <CreditCard className="w-3 h-3" /> آجل
+                              </>
+                            ) : (
+                              <>
+                                <Banknote className="w-3 h-3" />
+                                <CreditCard className="w-3 h-3" /> مختلط
+                              </>
+                            )}
+                          </span>
+                          {inv.paymentMode === "SPLIT" && (
+                            <span className="text-[9.5px] font-mono text-purple-300/90">
+                              {breakdown.cashAmount.toFixed(0)} نقد +{" "}
+                              {breakdown.creditAmount.toFixed(0)} آجل
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                    );
+                  })()}
                 {columnsState.isVisible("customerName") && (
                   <td className="py-3 px-3 font-bold text-slate-100">
                     <span className="inline-flex items-center gap-1.5">

@@ -4,7 +4,7 @@ import {
   escapePrintHtml,
   printHtmlDocument,
 } from "../../../../domain/utils/printTemplates";
-
+import { resolveInvoicePaymentBreakdown } from "../../../../domain/entities/Invoice";
 type PosStoreState = ReturnType<typeof usePosStore.getState>;
 export type LedgerInvoiceItem = PosStoreState["invoices"][number];
 export type LedgerPurchaseInvoiceItem =
@@ -107,11 +107,15 @@ export const buildChronologicalStatementRows = (params: {
   if (party.partyType === "CUSTOMER") {
     invoices
       .filter((inv) => {
-        if (inv.paymentMode !== "CREDIT") return false;
+        const { creditAmount } = resolveInvoicePaymentBreakdown(inv);
+        if (creditAmount <= 0) return false;
         const name = inv.customerName.trim() || "عميل آجل عام";
         return name === party.partyName;
       })
       .forEach((inv) => {
+        const { cashAmount, creditAmount } =
+          resolveInvoicePaymentBreakdown(inv);
+        const isSplit = inv.paymentMode === "SPLIT";
         const lineItems: StatementLineItem[] = inv.items.map((item, idx) => ({
           key: item.cartKey || `${inv.id}-${idx}`,
           name: item.product.name,
@@ -128,10 +132,14 @@ export const buildChronologicalStatementRows = (params: {
             referenceId: inv.id,
             createdAt: inv.createdAt,
             kind: "INVOICE",
-            label: "فاتورة مبيعات آجلة",
-            addition: inv.totalAmount,
+            label: isSplit
+              ? "فاتورة مبيعات مختلطة (الجزء الآجل)"
+              : "فاتورة مبيعات آجلة",
+            addition: creditAmount,
             deduction: 0,
-            notes: `${inv.items.length} صنف`,
+            notes: isSplit
+              ? `مدفوع نقداً: ${cashAmount.toFixed(2)} ر.س • إجمالي الفاتورة: ${inv.totalAmount.toFixed(2)} ر.س • ${inv.items.length} صنف`
+              : `${inv.items.length} صنف`,
             performedByName: inv.performedByName,
             subtotal: inv.subtotal,
             discountPercent: inv.discountPercent,
@@ -143,37 +151,20 @@ export const buildChronologicalStatementRows = (params: {
             referenceId: inv.id,
             createdAt: inv.createdAt,
             kind: "RETURN",
-            label: "مرتجع مبيعات آجل",
+            label: isSplit
+              ? "مرتجع مبيعات مختلط (الجزء الآجل)"
+              : "مرتجع مبيعات آجل",
             addition: 0,
-            deduction: inv.totalAmount,
-            notes: `${inv.items.length} صنف مرتجع`,
+            deduction: creditAmount,
+            notes: isSplit
+              ? `مسترد نقداً: ${cashAmount.toFixed(2)} ر.س • إجمالي المرتجع: ${inv.totalAmount.toFixed(2)} ر.س • ${inv.items.length} صنف`
+              : `${inv.items.length} صنف مرتجع`,
             performedByName: inv.performedByName,
             subtotal: inv.subtotal,
             discountPercent: inv.discountPercent,
             items: lineItems,
           });
         }
-      });
-  } else {
-    purchaseInvoices
-      .filter((pur) => {
-        if (pur.paymentMode !== "CREDIT") return false;
-        const name = pur.supplierName.trim() || "مستودع عام";
-        return name === party.partyName;
-      })
-      .forEach((pur) => {
-        const lineItems = extractPurchaseLineItems(pur);
-        rawEntries.push({
-          rowKey: `pur-${pur.id}`,
-          referenceId: pur.supplierInvoiceNumber || pur.id,
-          createdAt: pur.createdAt,
-          kind: "INVOICE",
-          label: "فاتورة شراء آجلة",
-          addition: pur.totalAmount,
-          deduction: 0,
-          notes: lineItems.length > 0 ? `${lineItems.length} صنف` : undefined,
-          items: lineItems,
-        });
       });
   }
 

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { usePosStore } from "../../application/store/usePosStore";
 import { PartyAccountSummary } from "../../domain/entities";
+import { resolveInvoicePaymentBreakdown } from "../../domain/entities/Invoice";
 import { ShiftZReportCard } from "../components/finance/ShiftZReportCard";
 import { CashExpensesPanel } from "../components/finance/CashExpensesPanel";
 import { LedgerAccountsSection } from "../components/finance/LedgerAccountsSection";
@@ -91,35 +92,38 @@ export const FinanceView: React.FC = () => {
     };
   }, [invoices, expenses]);
 
-  // 2. تجميع حسابات ذمم العملاء (Accounts Receivable)
+  // 2. تجميع حسابات ذمم العملاء (Accounts Receivable) شاملةً الفواتير الآجلة والجزء الآجل من المختلطة
   const customerAccounts = useMemo<PartyAccountSummary[]>(() => {
     const map = new Map<string, PartyAccountSummary>();
 
-    invoices
-      .filter((inv) => inv.paymentMode === "CREDIT")
-      .forEach((inv) => {
-        const name = inv.customerName.trim() || "عميل آجل عام";
-        const current = map.get(name) || {
-          partyName: name,
-          partyType: "CUSTOMER",
-          totalCreditAmount: 0,
-          totalPaidAmount: 0,
-          remainingBalance: 0,
-          lastTransactionAt: inv.createdAt,
-        };
-        if (inv.type === "SALE") {
-          current.totalCreditAmount += inv.totalAmount;
-        } else if (inv.type === "RETURN") {
-          current.totalCreditAmount = Math.max(
-            0,
-            current.totalCreditAmount - inv.totalAmount,
-          );
-        }
-        if (inv.createdAt > current.lastTransactionAt) {
-          current.lastTransactionAt = inv.createdAt;
-        }
-        map.set(name, current);
-      });
+    invoices.forEach((inv) => {
+      const { creditAmount } = resolveInvoicePaymentBreakdown(inv);
+      if (creditAmount <= 0) return;
+
+      const name = inv.customerName.trim() || "عميل آجل عام";
+      const current = map.get(name) || {
+        partyName: name,
+        partyType: "CUSTOMER",
+        totalCreditAmount: 0,
+        totalPaidAmount: 0,
+        remainingBalance: 0,
+        lastTransactionAt: inv.createdAt,
+      };
+
+      if (inv.type === "SALE") {
+        current.totalCreditAmount = Number(
+          (current.totalCreditAmount + creditAmount).toFixed(2),
+        );
+      } else if (inv.type === "RETURN") {
+        current.totalCreditAmount = Number(
+          Math.max(0, current.totalCreditAmount - creditAmount).toFixed(2),
+        );
+      }
+      if (inv.createdAt > current.lastTransactionAt) {
+        current.lastTransactionAt = inv.createdAt;
+      }
+      map.set(name, current);
+    });
 
     (ledgerPayments || [])
       .filter((p) => p.partyType === "CUSTOMER")
@@ -133,7 +137,9 @@ export const FinanceView: React.FC = () => {
           remainingBalance: 0,
           lastTransactionAt: p.createdAt,
         };
-        current.totalPaidAmount += p.amount;
+        current.totalPaidAmount = Number(
+          (current.totalPaidAmount + p.amount).toFixed(2),
+        );
         map.set(name, current);
       });
 
@@ -161,7 +167,9 @@ export const FinanceView: React.FC = () => {
           remainingBalance: 0,
           lastTransactionAt: pur.createdAt,
         };
-        current.totalCreditAmount += pur.totalAmount;
+        current.totalCreditAmount = Number(
+          (current.totalCreditAmount + pur.totalAmount).toFixed(2),
+        );
         if (pur.createdAt > current.lastTransactionAt) {
           current.lastTransactionAt = pur.createdAt;
         }
@@ -180,7 +188,9 @@ export const FinanceView: React.FC = () => {
           remainingBalance: 0,
           lastTransactionAt: p.createdAt,
         };
-        current.totalPaidAmount += p.amount;
+        current.totalPaidAmount = Number(
+          (current.totalPaidAmount + p.amount).toFixed(2),
+        );
         map.set(name, current);
       });
 

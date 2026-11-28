@@ -75,6 +75,8 @@ export interface InvoiceReceiptRenderInput {
   totalAmount: number;
   footerText?: string;
   config: ThermalReceiptConfig;
+  cashPaidAmount?: number;
+  creditAmount?: number;
 }
 
 export interface DosageLabelItemInput {

@@ -1,5 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { InvoiceEntity } from "../../../domain/entities/Invoice";
+import {
+  InvoiceEntity,
+  getInvoicePaymentModeLabel,
+  resolveInvoicePaymentBreakdown,
+} from "../../../domain/entities/Invoice";
 import { usePosStore } from "../../../application/store/usePosStore";
 import { printThermalReceipt } from "../../../infrastructure/tauri/printer";
 import {
@@ -140,19 +144,22 @@ export const ThermalReceiptModal: React.FC<Props> = ({ invoice, onClose }) => {
     (item) => selectedLabelKeys[item.cartKey] !== false,
   );
 
-  // طباعة الإيصال بالمقاس المحدد (58mm أو 80mm) عبر قالب HTML معزول
+  // طباعة الإيصال بالمقاس المحدد (58mm أو 80mm) عبر قالب HTML معزول شاملةً تفصيل الدفع المختلط
   const handlePrintReceiptFormatted = () => {
+    const { cashAmount, creditAmount } =
+      resolveInvoicePaymentBreakdown(invoice);
+
     const html = buildInvoiceReceiptHtml({
       invoiceId: invoice.id,
       createdAt: invoice.createdAt,
       customerName: invoice.customerName || "عميل نقدي",
       typeLabel: invoice.type === "SALE" ? "مبيعات" : "مرتجع",
-      paymentLabel: invoice.paymentMode === "CASH" ? "نقدي" : "آجل",
+      paymentLabel: getInvoicePaymentModeLabel(invoice.paymentMode),
       pharmacyName: settings.pharmacyName,
       address: settings.address,
       phone: settings.phone,
       taxNumber: settings.taxNumber,
-      cashierName: currentUser?.name,
+      cashierName: invoice.performedByName || currentUser?.name,
       items: invoice.items.map((item) => ({
         name: item.product.name,
         unitLabel: item.unit === "pack" ? "علبة" : "شريط",
@@ -163,6 +170,8 @@ export const ThermalReceiptModal: React.FC<Props> = ({ invoice, onClose }) => {
       subtotal: invoice.subtotal,
       discountPercent: invoice.discountPercent,
       totalAmount: invoice.totalAmount,
+      cashPaidAmount: cashAmount,
+      creditAmount,
       footerText: resolvedFooter,
       config: receiptConfig,
     });
@@ -274,7 +283,7 @@ export const ThermalReceiptModal: React.FC<Props> = ({ invoice, onClose }) => {
               address={settings.address}
               phone={settings.phone}
               taxNumber={settings.taxNumber}
-              cashierName={currentUser?.name}
+              cashierName={invoice.performedByName || currentUser?.name}
               footerText={resolvedFooter}
             />
           ) : (

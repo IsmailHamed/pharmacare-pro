@@ -17,7 +17,11 @@ import {
   UserEntity,
   SupplierEntity,
 } from "../../domain/entities";
-import { InvoiceEntity } from "../../domain/entities/Invoice";
+
+import {
+  InvoiceEntity,
+  InvoicePaymentMode,
+} from "../../domain/entities/Invoice";
 import { PurchaseLineInput } from "../use-cases/AddPurchaseWithBonus";
 import { SQLiteProductRepository } from "../../infrastructure/persistence/SQLiteProductRepository";
 import { SQLiteBatchRepository } from "../../infrastructure/persistence/SQLiteBatchRepository";
@@ -76,7 +80,8 @@ export interface PosState {
   interactionAlerts: DrugInteractionAlert[];
   invoiceMode: "SALE" | "RETURN";
   returnSourceInvoiceId: string | null;
-  paymentMode: "CASH" | "CREDIT";
+  paymentMode: InvoicePaymentMode;
+  splitCashAmount: number;
   discountPercent: number;
   customerName: string;
   selectedProductForAlternatives: ProductEntity | null;
@@ -105,7 +110,8 @@ export interface PosState {
   ) => void;
   setInvoiceMode: (mode: "SALE" | "RETURN") => void;
   toggleReturnMode: () => void;
-  setPaymentMode: (mode: "CASH" | "CREDIT") => void;
+  setPaymentMode: (mode: InvoicePaymentMode) => void;
+  setSplitCashAmount: (amount: number) => void;
   setDiscountPercent: (percent: number) => void;
   setCustomerName: (name: string) => void;
   setSelectedProductForAlternatives: (product: ProductEntity | null) => void;

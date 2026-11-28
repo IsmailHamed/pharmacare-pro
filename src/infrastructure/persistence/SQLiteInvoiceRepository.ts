@@ -1,5 +1,8 @@
 import { IInvoiceRepository } from "../../domain/repositories/IInvoiceRepository";
-import { InvoiceEntity } from "../../domain/entities/Invoice";
+import {
+  InvoiceEntity,
+  resolveInvoicePaymentBreakdown,
+} from "../../domain/entities/Invoice";
 import {
   CashExpenseEntity,
   ControlledDrugLogEntity,
@@ -24,33 +27,41 @@ import {
 export class SQLiteInvoiceRepository implements IInvoiceRepository {
   async saveInvoice(invoice: InvoiceEntity): Promise<void> {
     let updatedOpenShift: ShiftSummaryEntity | null = null;
+    const { cashAmount, creditAmount } =
+      resolveInvoicePaymentBreakdown(invoice);
+
+    const normalizedInvoice: InvoiceEntity = {
+      ...invoice,
+      cashPaidAmount: cashAmount,
+      creditAmount,
+    };
 
     sqliteEngine.commit((draft) => {
-      draft.invoices.unshift(invoice);
+      draft.invoices.unshift(normalizedInvoice);
 
       const openShift = draft.shifts.find((s) => s.status === "OPEN");
       if (openShift) {
-        if (invoice.type === "SALE") {
-          if (invoice.paymentMode === "CASH") {
+        if (normalizedInvoice.type === "SALE") {
+          if (cashAmount > 0) {
             openShift.cashSalesTotal = Number(
-              (openShift.cashSalesTotal + invoice.totalAmount).toFixed(2),
-            );
-          } else {
-            openShift.creditSalesTotal = Number(
-              (openShift.creditSalesTotal + invoice.totalAmount).toFixed(2),
+              (openShift.cashSalesTotal + cashAmount).toFixed(2),
             );
           }
-        } else if (invoice.type === "RETURN") {
-          // التفريق المحاسبي بين المرتجع النقدي والمرتجع الآجل
-          if (invoice.paymentMode === "CASH") {
-            openShift.returnsTotal = Number(
-              (openShift.returnsTotal + invoice.totalAmount).toFixed(2),
+          if (creditAmount > 0) {
+            openShift.creditSalesTotal = Number(
+              (openShift.creditSalesTotal + creditAmount).toFixed(2),
             );
-          } else {
+          }
+        } else if (normalizedInvoice.type === "RETURN") {
+          // توزيع المرتجع بين النقدي المسترد من الدرج والآجل المخصوم من الذمم
+          if (cashAmount > 0) {
+            openShift.returnsTotal = Number(
+              (openShift.returnsTotal + cashAmount).toFixed(2),
+            );
+          }
+          if (creditAmount > 0) {
             openShift.creditReturnsTotal = Number(
-              (
-                (openShift.creditReturnsTotal || 0) + invoice.totalAmount
-              ).toFixed(2),
+              ((openShift.creditReturnsTotal || 0) + creditAmount).toFixed(2),
             );
           }
         }
@@ -64,26 +75,32 @@ export class SQLiteInvoiceRepository implements IInvoiceRepository {
       await sqliteRaw.execute(
         `INSERT OR REPLACE INTO invoices (
           id, type, payment_mode, customer_name, subtotal, discount_percent,
-          total_amount, total_cost_amount, net_profit, items_json, created_at,
-          shift_id, performed_by_user_id, performed_by_name,return_source_invoice_id, branch_id
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,$16);`,
+          total_amount, cash_paid_amount, credit_amount, total_cost_amount,
+          net_profit, items_json, created_at, shift_id, performed_by_user_id,
+          performed_by_name, return_source_invoice_id, branch_id
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8, $9,
+          $10, $11, $12, $13, $14, $15, $16, $17, $18
+        );`,
         [
-          invoice.id,
-          invoice.type,
-          invoice.paymentMode,
-          invoice.customerName,
-          invoice.subtotal,
-          invoice.discountPercent,
-          invoice.totalAmount,
-          invoice.totalCostAmount ?? 0,
-          invoice.netProfit ?? 0,
-          JSON.stringify(invoice.items),
-          invoice.createdAt,
-          invoice.shiftId || null,
-          invoice.performedByUserId || null,
-          invoice.performedByName || null,
-          invoice.returnSourceInvoiceId || null,
-          invoice.branchId,
+          normalizedInvoice.id,
+          normalizedInvoice.type,
+          normalizedInvoice.paymentMode,
+          normalizedInvoice.customerName,
+          normalizedInvoice.subtotal,
+          normalizedInvoice.discountPercent,
+          normalizedInvoice.totalAmount,
+          cashAmount,
+          creditAmount,
+          normalizedInvoice.totalCostAmount ?? 0,
+          normalizedInvoice.netProfit ?? 0,
+          JSON.stringify(normalizedInvoice.items),
+          normalizedInvoice.createdAt,
+          normalizedInvoice.shiftId || null,
+          normalizedInvoice.performedByUserId || null,
+          normalizedInvoice.performedByName || null,
+          normalizedInvoice.returnSourceInvoiceId || null,
+          normalizedInvoice.branchId,
         ],
       );
 
@@ -95,12 +112,11 @@ export class SQLiteInvoiceRepository implements IInvoiceRepository {
     const syncItem = sqliteEngine.enqueueSync(
       "INVOICE",
       "INSERT",
-      invoice.id,
-      invoice,
+      normalizedInvoice.id,
+      normalizedInvoice,
     );
     await this.persistSyncItemToDesktopSQLite(syncItem);
   }
-
   async getAllInvoices(): Promise<InvoiceEntity[]> {
     if (isTauriDesktop() && sqliteRaw) {
       try {
