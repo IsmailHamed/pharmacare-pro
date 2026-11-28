@@ -26,6 +26,7 @@ export type SystemSyncSlice = Pick<
   | "products"
   | "invoices"
   | "purchaseInvoices"
+  | "purchaseReturns"
   | "purchaseOrders"
   | "controlledLogs"
   | "expenses"
@@ -58,6 +59,7 @@ export const createSystemSyncSlice: PosSlice<SystemSyncSlice> = (set, get) => ({
   products: sqliteEngine.getSnapshot().products,
   invoices: sqliteEngine.getSnapshot().invoices,
   purchaseInvoices: sqliteEngine.getSnapshot().purchaseInvoices,
+  purchaseReturns: sqliteEngine.getSnapshot().purchaseReturns || [],
   purchaseOrders: sqliteEngine.getSnapshot().purchaseOrders || [],
   controlledLogs: sqliteEngine.getSnapshot().controlledLogs,
   expenses: sqliteEngine.getSnapshot().expenses,
@@ -76,6 +78,7 @@ export const createSystemSyncSlice: PosSlice<SystemSyncSlice> = (set, get) => ({
       products,
       invoices,
       purchaseInvoices,
+      purchaseReturns,
       purchaseOrders,
       controlledLogs,
       expenses,
@@ -88,6 +91,7 @@ export const createSystemSyncSlice: PosSlice<SystemSyncSlice> = (set, get) => ({
       productRepo.getAllProducts(),
       invoiceRepo.getAllInvoices(),
       invoiceRepo.getAllPurchaseInvoices(),
+      invoiceRepo.getAllPurchaseReturns(),
       purchaseOrderRepo.getAllPurchaseOrders(),
       invoiceRepo.getControlledDrugLogs(),
       invoiceRepo.getAllExpenses(),
@@ -101,6 +105,7 @@ export const createSystemSyncSlice: PosSlice<SystemSyncSlice> = (set, get) => ({
       products,
       invoices,
       purchaseInvoices,
+      purchaseReturns,
       purchaseOrders,
       controlledLogs,
       expenses,
@@ -180,6 +185,7 @@ export const createSystemSyncSlice: PosSlice<SystemSyncSlice> = (set, get) => ({
         products: state.products,
         invoices: state.invoices,
         purchaseInvoices: state.purchaseInvoices,
+        purchaseReturns: state.purchaseReturns,
         purchaseOrders: state.purchaseOrders,
         controlledLogs: state.controlledLogs,
         expenses: state.expenses,

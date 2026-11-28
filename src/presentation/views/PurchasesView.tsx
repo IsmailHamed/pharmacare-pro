@@ -7,14 +7,21 @@ import {
   ClipboardCheck,
   FileText,
   Building2,
+  Undo2,
 } from "lucide-react";
 import { SuppliersManagerModal } from "../components/purchases/SuppliersManagerModal";
 import { PurchaseEntryTab } from "../components/purchases/PurchaseEntryTab";
 import { PurchaseShortagesTab } from "../components/purchases/PurchaseShortagesTab";
 import { PurchaseOrdersTab } from "../components/purchases/PurchaseOrdersTab";
+import { PurchaseReturnsTab } from "../components/purchases/PurchaseReturnsTab";
 import { PurchaseReportsTab } from "../components/purchases/PurchaseReportsTab";
 
-export type PurchasesSubTab = "entry" | "shortages" | "orders" | "reports";
+export type PurchasesSubTab =
+  | "entry"
+  | "shortages"
+  | "orders"
+  | "returns"
+  | "reports";
 
 interface PurchasesViewProps {
   activeSubTab?: PurchasesSubTab;
@@ -36,11 +43,13 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
   const {
     products,
     purchaseInvoices,
+    purchaseReturns,
     purchaseOrders,
     pendingOrderForInvoice,
     setPendingOrderForInvoice,
     suppliers,
     createPurchaseWithBonus,
+    createPurchaseReturn,
   } = usePosStore();
 
   const [internalSubTab, setInternalSubTab] =
@@ -116,7 +125,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
           </h2>
           <p className="text-slate-400 mt-0.5">
             إدخال فواتير الشراء بالباركود والتكلفة المرجحة، توزيع طلبيات
-            النواقص، متابعة أوامر الشراء، وتقارير المشتريات التفصيلية.
+            النواقص، متابعة أوامر الشراء، ومرتجعات المستودعات.
           </p>
         </div>
 
@@ -208,6 +217,30 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
 
         <button
           type="button"
+          onClick={() => setActiveSubTab("returns")}
+          className={`flex items-center gap-2 px-4 py-2 rounded-lg font-bold transition ${
+            activeSubTab === "returns"
+              ? "bg-rose-600 text-white shadow-md"
+              : "text-slate-400 hover:text-white hover:bg-slate-800"
+          }`}
+        >
+          <Undo2 className="w-4 h-4" />
+          مرتجع للمستودع
+          <span
+            className={`font-mono text-[10px] px-1.5 py-0.5 rounded-full ${
+              activeSubTab === "returns"
+                ? "bg-rose-950/60 text-rose-100"
+                : purchaseReturns.length > 0
+                  ? "bg-rose-950 text-rose-300 border border-rose-800/70"
+                  : "bg-slate-800 text-slate-300"
+            }`}
+          >
+            {purchaseReturns.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveSubTab("reports")}
           className={`flex items-center gap-2 px-4 py-2 rounded-lg font-bold transition ${
             activeSubTab === "reports"
@@ -257,6 +290,16 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
           canViewCost={canViewCost}
           onReceiveOrder={handleReceiveOrder}
           onGoToShortages={() => setActiveSubTab("shortages")}
+        />
+      )}
+
+      {activeSubTab === "returns" && (
+        <PurchaseReturnsTab
+          products={products}
+          activeSuppliers={activeSuppliers}
+          purchaseInvoices={purchaseInvoices}
+          purchaseReturns={purchaseReturns}
+          onCreatePurchaseReturn={createPurchaseReturn}
         />
       )}
 

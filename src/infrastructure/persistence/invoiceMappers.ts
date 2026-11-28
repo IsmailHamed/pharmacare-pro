@@ -1,20 +1,22 @@
 import {
-  CashExpenseEntity,
-  ControlledDrugLogEntity,
-  LedgerPaymentEntity,
-  PurchaseInvoiceEntity,
-  ShiftSummaryEntity,
-  SyncQueueItemEntity,
-} from "../../domain/entities";
-import {
   InvoiceEntity,
   InvoicePaymentMode,
   resolveInvoicePaymentBreakdown,
 } from "../../domain/entities/Invoice";
+import {
+  CashExpenseEntity,
+  ControlledDrugLogEntity,
+  LedgerPaymentEntity,
+  PurchaseInvoiceEntity,
+  PurchaseReturnEntity,
+  PurchaseReturnSettlementMode,
+  ShiftSummaryEntity,
+  SyncQueueItemEntity,
+} from "../../domain/entities";
 
 /**
  * المعادلة المحاسبية الموحدة لحساب النقد المتوقع في درج الكاشير:
- * النقد المتوقع = الرصيد الافتتاحي + المبيعات النقدية + مقبوضات ديون العملاء
+ * النقد المتوقع = الرصيد الافتتاحي + المبيعات النقدية + مقبوضات ديون العملاء + استردادات مرتجع المشتريات النقدية
  *               - المرتجعات النقدية - المصاريف النثرية - المشتريات النقدية - دفعات الموردين النقدية
  */
 export const recalculateShiftExpectedCash = (
@@ -23,6 +25,7 @@ export const recalculateShiftExpectedCash = (
   const opening = Number(shift.openingBalance || 0);
   const cashSales = Number(shift.cashSalesTotal || 0);
   const debtIn = Number(shift.debtCollectionsTotal || 0);
+  const supplierRefunds = Number(shift.supplierRefundsTotal || 0);
 
   const cashReturns = Number(shift.returnsTotal || 0);
   const pettyExpenses = Number(shift.pettyCashTotal || 0);
@@ -33,7 +36,8 @@ export const recalculateShiftExpectedCash = (
     (
       opening +
       cashSales +
-      debtIn -
+      debtIn +
+      supplierRefunds -
       cashReturns -
       pettyExpenses -
       cashPurchases -
@@ -102,6 +106,30 @@ export const mapPurchaseInvoiceRow = (
   branchId: String(r.branch_id),
 });
 
+export const mapPurchaseReturnRow = (
+  r: Record<string, unknown>,
+): PurchaseReturnEntity => ({
+  id: String(r.id),
+  supplierId: r.supplier_id ? String(r.supplier_id) : undefined,
+  supplierName: String(r.supplier_name),
+  sourcePurchaseInvoiceId: r.source_purchase_invoice_id
+    ? String(r.source_purchase_invoice_id)
+    : undefined,
+  settlementMode: String(r.settlement_mode) as PurchaseReturnSettlementMode,
+  totalAmount: Number(r.total_amount),
+  items: JSON.parse(String(r.items_json || "[]")),
+  notes: r.notes ? String(r.notes) : undefined,
+  shiftId: r.shift_id ? String(r.shift_id) : undefined,
+  performedByUserId: r.performed_by_user_id
+    ? String(r.performed_by_user_id)
+    : undefined,
+  performedByName: r.performed_by_name
+    ? String(r.performed_by_name)
+    : undefined,
+  createdAt: String(r.created_at),
+  branchId: String(r.branch_id),
+});
+
 export const mapControlledDrugLogRow = (
   r: Record<string, unknown>,
 ): ControlledDrugLogEntity => ({
@@ -159,6 +187,7 @@ export const mapShiftRow = (
   creditReturnsTotal: Number(r.credit_returns_total || 0),
   debtCollectionsTotal: Number(r.debt_collections_total || 0),
   supplierPaymentsTotal: Number(r.supplier_payments_total || 0),
+  supplierRefundsTotal: Number(r.supplier_refunds_total || 0),
   cashPurchasesTotal: Number(r.cash_purchases_total || 0),
   pettyCashTotal: Number(r.petty_cash_total),
   expectedDrawerCash: Number(r.expected_drawer_cash),

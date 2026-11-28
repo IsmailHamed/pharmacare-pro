@@ -11,6 +11,7 @@ export async function writeSnapshotToDesktopSQLite(
   overwriteUsersTable: boolean,
   overwriteSuppliersTable: boolean,
   overwritePurchaseOrdersTable: boolean,
+  overwritePurchaseReturnsTable = false,
 ): Promise<void> {
   if (!isTauriDesktop() || !sqliteRaw) return;
 
@@ -35,7 +36,9 @@ export async function writeSnapshotToDesktopSQLite(
     if (overwritePurchaseOrdersTable) {
       await sqliteRaw.execute("DELETE FROM purchase_orders;");
     }
-
+    if (overwritePurchaseReturnsTable) {
+      await sqliteRaw.execute("DELETE FROM purchase_returns;");
+    }
     // 1. المنتجات والدفعات (Batches)
     for (const p of payload.products) {
       await sqliteRaw.execute(
@@ -351,6 +354,35 @@ export async function writeSnapshotToDesktopSQLite(
             order.branchId || CURRENT_BRANCH_ID,
           ],
         );
+      }
+      // 12. جدول مرتجعات المشتريات للمستودعات (purchase_returns)
+      if (overwritePurchaseReturnsTable && payload.purchaseReturns) {
+        for (const ret of payload.purchaseReturns) {
+          await sqliteRaw.execute(
+            `INSERT OR REPLACE INTO purchase_returns (
+            id, supplier_id, supplier_name, source_purchase_invoice_id,
+            settlement_mode, total_amount, items_json, notes, shift_id,
+            performed_by_user_id, performed_by_name, created_at, branch_id
+          ) VALUES (
+            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13
+          );`,
+            [
+              ret.id,
+              ret.supplierId || null,
+              ret.supplierName,
+              ret.sourcePurchaseInvoiceId || null,
+              ret.settlementMode,
+              ret.totalAmount,
+              JSON.stringify(ret.items || []),
+              ret.notes || null,
+              ret.shiftId || null,
+              ret.performedByUserId || null,
+              ret.performedByName || null,
+              ret.createdAt,
+              ret.branchId || CURRENT_BRANCH_ID,
+            ],
+          );
+        }
       }
     }
 

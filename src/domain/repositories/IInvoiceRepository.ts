@@ -1,6 +1,7 @@
 import { InvoiceEntity } from "../entities/Invoice";
 import {
   PurchaseInvoiceEntity,
+  PurchaseReturnEntity,
   ControlledDrugLogEntity,
   CashExpenseEntity,
   ShiftSummaryEntity,
@@ -28,6 +29,16 @@ export interface IInvoiceRepository {
    * جلب جميع فواتير المشتريات
    */
   getAllPurchaseInvoices(): Promise<PurchaseInvoiceEntity[]>;
+
+  /**
+   * حفظ إشعار مرتجع مشتريات للمستودع وتحديث الوردية عند الاسترداد النقدي
+   */
+  savePurchaseReturn(purchaseReturn: PurchaseReturnEntity): Promise<void>;
+
+  /**
+   * جلب سجل مرتجعات المشتريات للمستودعات
+   */
+  getAllPurchaseReturns(): Promise<PurchaseReturnEntity[]>;
 
   /**
    * تسجيل عملية صرف دواء مراقب في السجل الرسمي

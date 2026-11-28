@@ -1,14 +1,20 @@
-import { PartyAccountSummary } from "../../../../domain/entities";
+import {
+  PURCHASE_RETURN_REASON_LABELS,
+  PartyAccountSummary,
+  PurchaseReturnEntity,
+} from "../../../../domain/entities";
+import { resolveInvoicePaymentBreakdown } from "../../../../domain/entities/Invoice";
 import { usePosStore } from "../../../../application/store/usePosStore";
 import {
   escapePrintHtml,
   printHtmlDocument,
 } from "../../../../domain/utils/printTemplates";
-import { resolveInvoicePaymentBreakdown } from "../../../../domain/entities/Invoice";
+
 type PosStoreState = ReturnType<typeof usePosStore.getState>;
 export type LedgerInvoiceItem = PosStoreState["invoices"][number];
 export type LedgerPurchaseInvoiceItem =
   PosStoreState["purchaseInvoices"][number];
+export type LedgerPurchaseReturnItem = PurchaseReturnEntity;
 export type LedgerPaymentItem = NonNullable<
   PosStoreState["ledgerPayments"]
 >[number];
@@ -95,9 +101,16 @@ export const buildChronologicalStatementRows = (params: {
   party: PartyAccountSummary | null;
   invoices: LedgerInvoiceItem[];
   purchaseInvoices: LedgerPurchaseInvoiceItem[];
+  purchaseReturns?: LedgerPurchaseReturnItem[];
   ledgerPayments: LedgerPaymentItem[];
 }): StatementRow[] => {
-  const { party, invoices, purchaseInvoices, ledgerPayments } = params;
+  const {
+    party,
+    invoices,
+    purchaseInvoices,
+    purchaseReturns = [],
+    ledgerPayments,
+  } = params;
   if (!party) return [];
 
   const rawEntries: Array<
@@ -165,6 +178,60 @@ export const buildChronologicalStatementRows = (params: {
             items: lineItems,
           });
         }
+      });
+  } else {
+    purchaseInvoices
+      .filter((pur) => {
+        if (pur.paymentMode !== "CREDIT") return false;
+        const name = pur.supplierName.trim() || "مستودع عام";
+        return name === party.partyName;
+      })
+      .forEach((pur) => {
+        const lineItems = extractPurchaseLineItems(pur);
+        rawEntries.push({
+          rowKey: `pur-${pur.id}`,
+          referenceId: pur.supplierInvoiceNumber || pur.id,
+          createdAt: pur.createdAt,
+          kind: "INVOICE",
+          label: "فاتورة شراء آجلة",
+          addition: pur.totalAmount,
+          deduction: 0,
+          notes: lineItems.length > 0 ? `${lineItems.length} صنف` : undefined,
+          items: lineItems,
+        });
+      });
+
+    purchaseReturns
+      .filter((ret) => {
+        if (ret.settlementMode !== "CREDIT_NOTE") return false;
+        const name = ret.supplierName.trim() || "مستودع عام";
+        return name === party.partyName;
+      })
+      .forEach((ret) => {
+        const lineItems: StatementLineItem[] = ret.items.map((item, idx) => ({
+          key: item.id || `${ret.id}-${idx}`,
+          name: `${item.productName} (تشغيلة ${item.batchNumber} • ${PURCHASE_RETURN_REASON_LABELS[item.reason]})`,
+          barcode: item.barcode,
+          unitLabel: "علبة",
+          qty: item.qtyPacks,
+          unitPrice: item.unitCost,
+          lineTotal: item.lineTotal,
+        }));
+
+        rawEntries.push({
+          rowKey: `pret-${ret.id}`,
+          referenceId: ret.id,
+          createdAt: ret.createdAt,
+          kind: "RETURN",
+          label: "مرتجع مشتريات (إشعار دائن)",
+          addition: 0,
+          deduction: ret.totalAmount,
+          notes:
+            ret.notes ||
+            `${ret.items.length} صنف مرتجع${ret.sourcePurchaseInvoiceId ? ` • أصل: ${ret.sourcePurchaseInvoiceId}` : ""}`,
+          performedByName: ret.performedByName,
+          items: lineItems,
+        });
       });
   }
 
@@ -274,7 +341,7 @@ export const printPartyStatementA4 = (params: {
           ? `<div class="items-list">${row.items
               .map(
                 (item) =>
-                  `• ${escapePrintHtml(item.name)} — ${item.qty}${escapePrintHtml(item.unitLabel)} × ${item.unitPrice.toFixed(2)} =${item.lineTotal.toFixed(2)}`,
+                  `• ${escapePrintHtml(item.name)} — ${item.qty} ${escapePrintHtml(item.unitLabel)} × ${item.unitPrice.toFixed(2)} = ${item.lineTotal.toFixed(2)}`,
               )
               .join("<br/>")}</div>`
           : escapePrintHtml(row.notes || "—");

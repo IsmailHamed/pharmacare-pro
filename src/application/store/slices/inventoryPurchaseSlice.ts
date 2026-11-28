@@ -16,7 +16,7 @@ import {
   invoiceRepo,
   purchaseOrderRepo,
 } from "../storeTypes";
-
+import { CreatePurchaseReturnUseCase } from "../../use-cases/CreatePurchaseReturnUseCase";
 export type InventoryPurchaseSlice = Pick<
   PosState,
   | "pendingOrderForInvoice"
@@ -32,6 +32,7 @@ export type InventoryPurchaseSlice = Pick<
   | "importProductsBatch"
   | "applyBulkPricing"
   | "adjustProductStock"
+  | "createPurchaseReturn"
 >;
 
 export const createInventoryPurchaseSlice: PosSlice<InventoryPurchaseSlice> = (
@@ -148,7 +149,73 @@ export const createInventoryPurchaseSlice: PosSlice<InventoryPurchaseSlice> = (
 
     return savedPurchase;
   },
+  createPurchaseReturn: async ({
+    supplierId,
+    supplierName,
+    sourcePurchaseInvoiceId,
+    settlementMode,
+    lines,
+    notes,
+  }) => {
+    const { shifts, currentUser } = get();
+    const openShift = shifts.find((s) => s.status === "OPEN");
 
+    if (settlementMode === "CASH_REFUND" && !openShift) {
+      set({
+        notification: {
+          type: "error",
+          message:
+            "لا يمكن تسجيل مرتجع مشتريات باسترداد نقدي للدرج والوردية مغلقة! افتح وردية أولاً أو اختر إشعار دائن.",
+        },
+      });
+      return null;
+    }
+
+    try {
+      const useCase = new CreatePurchaseReturnUseCase(
+        productRepo,
+        batchRepo,
+        invoiceRepo,
+      );
+
+      const savedReturn = await useCase.execute(
+        supplierName,
+        settlementMode,
+        lines,
+        {
+          supplierId,
+          sourcePurchaseInvoiceId,
+          notes,
+          shiftId: openShift?.id,
+          performedByUserId: currentUser?.id,
+          performedByName: currentUser?.name,
+        },
+      );
+
+      await get().loadInitialData();
+      set({
+        notification: {
+          type: "success",
+          message:
+            settlementMode === "CASH_REFUND"
+              ? `تم اعتماد مرتجع المشتريات (${savedReturn.id}) وإضافة ${savedReturn.totalAmount.toFixed(2)} ر.س نقداً إلى درج الوردية.`
+              : `تم اعتماد إشعار الدائن (${savedReturn.id}) وخصم ${savedReturn.totalAmount.toFixed(2)} ر.س من ذمة (${savedReturn.supplierName}).`,
+        },
+      });
+      return savedReturn;
+    } catch (err) {
+      set({
+        notification: {
+          type: "error",
+          message:
+            err instanceof Error
+              ? err.message
+              : "تعذر اعتماد مرتجع المشتريات للمستودع.",
+        },
+      });
+      return null;
+    }
+  },
   loadPurchaseOrders: async () => {
     const [purchaseOrders, syncQueue] = await Promise.all([
       purchaseOrderRepo.getAllPurchaseOrders(),

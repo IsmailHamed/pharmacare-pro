@@ -12,7 +12,7 @@ export type { FullBackupPayload };
 
 export class BackupService {
   /**
-   * تصدير نسخة احتياطية كاملة لجميع جداول قاعدة البيانات والموظفين والمستودعات وأوامر الشراء وإعدادات الصيدلية كملف JSON
+   * تصدير نسخة احتياطية كاملة لجميع جداول قاعدة البيانات والموظفين والمستودعات وأوامر الشراء ومرتجعات المشتريات وإعدادات الصيدلية كملف JSON
    */
   static exportBackupFile(
     stateData: FullBackupPayload["data"],
@@ -36,6 +36,10 @@ export class BackupService {
       ? stateData.purchaseOrders
       : sqliteEngine.getSnapshot().purchaseOrders || [];
 
+    const resolvedPurchaseReturns = Array.isArray(stateData.purchaseReturns)
+      ? stateData.purchaseReturns
+      : sqliteEngine.getSnapshot().purchaseReturns || [];
+
     const backupObject: FullBackupPayload = {
       meta: {
         app: "PharmaCare Pro",
@@ -49,6 +53,7 @@ export class BackupService {
         users: resolvedUsers,
         suppliers: resolvedSuppliers,
         purchaseOrders: resolvedPurchaseOrders,
+        purchaseReturns: resolvedPurchaseReturns,
       },
     };
 
@@ -89,6 +94,7 @@ export class BackupService {
       overwriteUsersTable,
       overwriteSuppliersTable,
       overwritePurchaseOrdersTable,
+      overwritePurchaseReturnsTable,
     } = parseAndValidateBackupJson(rawText);
 
     // 1. تنفيذ الاستعادة أولاً داخل SQLite (pharmacare.db) في معاملة ذرية واحدة
@@ -97,6 +103,7 @@ export class BackupService {
       overwriteUsersTable,
       overwriteSuppliersTable,
       overwritePurchaseOrdersTable,
+      overwritePurchaseReturnsTable,
     );
 
     // 2. استعادة إعدادات الصيدلية إن وجدت داخل النسخة الاحتياطية
@@ -122,6 +129,9 @@ export class BackupService {
       }
       if (snapshot.purchaseOrders) {
         draft.purchaseOrders = snapshot.purchaseOrders;
+      }
+      if (snapshot.purchaseReturns) {
+        draft.purchaseReturns = snapshot.purchaseReturns;
       }
     });
 
@@ -154,6 +164,7 @@ export class BackupService {
         products: freshSnapshot.products,
         invoices: freshSnapshot.invoices,
         purchaseInvoices: freshSnapshot.purchaseInvoices,
+        purchaseReturns: freshSnapshot.purchaseReturns,
         purchaseOrders: freshSnapshot.purchaseOrders,
         controlledLogs: freshSnapshot.controlledLogs,
         expenses: freshSnapshot.expenses,
@@ -163,6 +174,7 @@ export class BackupService {
         users: freshSnapshot.users,
         suppliers: freshSnapshot.suppliers,
       },
+      true,
       true,
       true,
       true,

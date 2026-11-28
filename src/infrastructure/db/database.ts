@@ -10,6 +10,7 @@ import {
   InvoiceEntity,
   UserEntity,
   SupplierEntity,
+  PurchaseReturnEntity,
 } from "../../domain/entities";
 import {
   INITIAL_SEED_PRODUCTS,
@@ -36,6 +37,7 @@ export interface LocalDatabaseSnapshot {
   ledgerPayments: LedgerPaymentEntity[];
   users: UserEntity[];
   suppliers: SupplierEntity[];
+  purchaseReturns: PurchaseReturnEntity[];
 }
 
 const createDefaultDatabase = (): LocalDatabaseSnapshot => {
@@ -51,6 +53,7 @@ const createDefaultDatabase = (): LocalDatabaseSnapshot => {
     purchaseOrders: [],
     controlledLogs: [],
     expenses: [],
+    purchaseReturns: [],
     shifts: [
       {
         id: "SHIFT-001",
@@ -67,6 +70,7 @@ const createDefaultDatabase = (): LocalDatabaseSnapshot => {
         cashPurchasesTotal: 0,
         pettyCashTotal: 0,
         expectedDrawerCash: 500,
+        supplierRefundsTotal: 0,
         branchId: CURRENT_BRANCH_ID,
       },
     ],
@@ -114,6 +118,9 @@ class LocalSQLiteEngine {
               ledgerPayments: parsed.ledgerPayments || [],
               suppliers: Array.isArray(parsed.suppliers)
                 ? parsed.suppliers
+                : [],
+              purchaseReturns: Array.isArray(parsed.purchaseReturns)
+                ? parsed.purchaseReturns
                 : [],
             };
           }

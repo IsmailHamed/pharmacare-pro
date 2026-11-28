@@ -32,6 +32,7 @@ export const FinanceView: React.FC = () => {
   const {
     invoices,
     purchaseInvoices,
+    purchaseReturns,
     expenses,
     shifts,
     ledgerPayments,
@@ -151,7 +152,7 @@ export const FinanceView: React.FC = () => {
     }));
   }, [invoices, ledgerPayments]);
 
-  // 3. تجميع حسابات ذمم المستودعات والموردين (Accounts Payable)
+  // 3. تجميع حسابات ذمم المستودعات والموردين (Accounts Payable) مع خصم إشعارات الدائن لمرتجعات المشتريات
   const supplierAccounts = useMemo<PartyAccountSummary[]>(() => {
     const map = new Map<string, PartyAccountSummary>();
 
@@ -172,6 +173,27 @@ export const FinanceView: React.FC = () => {
         );
         if (pur.createdAt > current.lastTransactionAt) {
           current.lastTransactionAt = pur.createdAt;
+        }
+        map.set(name, current);
+      });
+
+    (purchaseReturns || [])
+      .filter((ret) => ret.settlementMode === "CREDIT_NOTE")
+      .forEach((ret) => {
+        const name = ret.supplierName.trim() || "مستودع عام";
+        const current = map.get(name) || {
+          partyName: name,
+          partyType: "SUPPLIER",
+          totalCreditAmount: 0,
+          totalPaidAmount: 0,
+          remainingBalance: 0,
+          lastTransactionAt: ret.createdAt,
+        };
+        current.totalCreditAmount = Number(
+          Math.max(0, current.totalCreditAmount - ret.totalAmount).toFixed(2),
+        );
+        if (ret.createdAt > current.lastTransactionAt) {
+          current.lastTransactionAt = ret.createdAt;
         }
         map.set(name, current);
       });
@@ -200,7 +222,7 @@ export const FinanceView: React.FC = () => {
         Math.max(0, acc.totalCreditAmount - acc.totalPaidAmount).toFixed(2),
       ),
     }));
-  }, [purchaseInvoices, ledgerPayments]);
+  }, [purchaseInvoices, purchaseReturns, ledgerPayments]);
 
   // عدّاد حسابات الذمم المفتوحة وفق صلاحية المستخدم الحالي (العملاء فقط لغير المخولين بالمستودعات)
   const openLedgerCount = useMemo(() => {

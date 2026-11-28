@@ -40,6 +40,7 @@ export interface ShiftSummaryEntity {
   variance?: number; // الفارق النقدي (+ فائض / - عجز)
   safeDropAmount?: number; // المبلغ المورّد لخزنة الإدارة عند الإغلاق
   nextShiftFloat?: number; // العهدة المتروكة في الدرج للوردية القادمة
+  supplierRefundsTotal?: number; // إجمالي استردادات مرتجع المشتريات النقدية الواردة للدرج
   branchId: string;
 }
 

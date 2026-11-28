@@ -16,12 +16,15 @@ import {
   PharmacySettingsEntity,
   UserEntity,
   SupplierEntity,
+  PurchaseReturnEntity,
+  PurchaseReturnSettlementMode,
 } from "../../domain/entities";
 
 import {
   InvoiceEntity,
   InvoicePaymentMode,
 } from "../../domain/entities/Invoice";
+import { PurchaseReturnLineInput } from "../use-cases/CreatePurchaseReturnUseCase";
 import { PurchaseLineInput } from "../use-cases/AddPurchaseWithBonus";
 import { SQLiteProductRepository } from "../../infrastructure/persistence/SQLiteProductRepository";
 import { SQLiteBatchRepository } from "../../infrastructure/persistence/SQLiteBatchRepository";
@@ -62,6 +65,7 @@ export interface PosState {
   products: ProductEntity[];
   invoices: InvoiceEntity[];
   purchaseInvoices: PurchaseInvoiceEntity[];
+  purchaseReturns: PurchaseReturnEntity[];
   purchaseOrders: PurchaseOrderEntity[];
   controlledLogs: ControlledDrugLogEntity[];
   expenses: CashExpenseEntity[];
@@ -146,6 +150,14 @@ export interface PosState {
     purchaseOrderId?: string,
   ) => Promise<PurchaseInvoiceEntity>;
 
+  createPurchaseReturn: (params: {
+    supplierId?: string;
+    supplierName: string;
+    sourcePurchaseInvoiceId?: string;
+    settlementMode: PurchaseReturnSettlementMode;
+    lines: PurchaseReturnLineInput[];
+    notes?: string;
+  }) => Promise<PurchaseReturnEntity | null>;
   // إجراءات دورة أوامر الشراء (Purchase Orders Lifecycle)
   setPendingOrderForInvoice: (order: PurchaseOrderEntity | null) => void;
   loadPurchaseOrders: () => Promise<void>;

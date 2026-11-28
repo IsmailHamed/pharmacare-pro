@@ -8,6 +8,7 @@ import {
   ControlledDrugLogEntity,
   LedgerPaymentEntity,
   PurchaseInvoiceEntity,
+  PurchaseReturnEntity,
   ShiftSummaryEntity,
   SyncQueueItemEntity,
 } from "../../domain/entities";
@@ -19,6 +20,7 @@ import {
   mapInvoiceRow,
   mapLedgerPaymentRow,
   mapPurchaseInvoiceRow,
+  mapPurchaseReturnRow,
   mapShiftRow,
   mapSyncQueueRow,
   recalculateShiftExpectedCash,
@@ -117,6 +119,7 @@ export class SQLiteInvoiceRepository implements IInvoiceRepository {
     );
     await this.persistSyncItemToDesktopSQLite(syncItem);
   }
+
   async getAllInvoices(): Promise<InvoiceEntity[]> {
     if (isTauriDesktop() && sqliteRaw) {
       try {
@@ -208,6 +211,86 @@ export class SQLiteInvoiceRepository implements IInvoiceRepository {
       }
     }
     return [...sqliteEngine.getSnapshot().purchaseInvoices];
+  }
+
+  async savePurchaseReturn(
+    purchaseReturn: PurchaseReturnEntity,
+  ): Promise<void> {
+    let updatedOpenShift: ShiftSummaryEntity | null = null;
+
+    sqliteEngine.commit((draft) => {
+      if (!draft.purchaseReturns) draft.purchaseReturns = [];
+      draft.purchaseReturns.unshift(purchaseReturn);
+
+      // إذا كان المرتجع استرداداً نقدياً مباشراً من المستودع، يُضاف إلى النقد المتوقع للوردية
+      const openShift = draft.shifts.find((s) => s.status === "OPEN");
+      if (openShift && purchaseReturn.settlementMode === "CASH_REFUND") {
+        openShift.supplierRefundsTotal = Number(
+          (
+            (openShift.supplierRefundsTotal || 0) + purchaseReturn.totalAmount
+          ).toFixed(2),
+        );
+        recalculateShiftExpectedCash(openShift);
+        updatedOpenShift = { ...openShift };
+      }
+    });
+
+    if (isTauriDesktop() && sqliteRaw) {
+      await sqliteRaw.execute(
+        `INSERT OR REPLACE INTO purchase_returns (
+          id, supplier_id, supplier_name, source_purchase_invoice_id,
+          settlement_mode, total_amount, items_json, notes, shift_id,
+          performed_by_user_id, performed_by_name, created_at, branch_id
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13
+        );`,
+        [
+          purchaseReturn.id,
+          purchaseReturn.supplierId || null,
+          purchaseReturn.supplierName,
+          purchaseReturn.sourcePurchaseInvoiceId || null,
+          purchaseReturn.settlementMode,
+          purchaseReturn.totalAmount,
+          JSON.stringify(purchaseReturn.items),
+          purchaseReturn.notes || null,
+          purchaseReturn.shiftId || null,
+          purchaseReturn.performedByUserId || null,
+          purchaseReturn.performedByName || null,
+          purchaseReturn.createdAt,
+          purchaseReturn.branchId,
+        ],
+      );
+
+      if (updatedOpenShift) {
+        await this.persistShiftToDesktopSQLite(updatedOpenShift);
+      }
+    }
+
+    const syncItem = sqliteEngine.enqueueSync(
+      "PURCHASE_RETURN",
+      "INSERT",
+      purchaseReturn.id,
+      purchaseReturn,
+    );
+    await this.persistSyncItemToDesktopSQLite(syncItem);
+  }
+
+  async getAllPurchaseReturns(): Promise<PurchaseReturnEntity[]> {
+    if (isTauriDesktop() && sqliteRaw) {
+      try {
+        const rows = await sqliteRaw.select<Record<string, unknown>[]>(
+          "SELECT * FROM purchase_returns ORDER BY created_at DESC;",
+        );
+        const mapped = rows.map(mapPurchaseReturnRow);
+        sqliteEngine.commit((draft) => {
+          draft.purchaseReturns = mapped;
+        });
+        return mapped;
+      } catch (err) {
+        console.warn("Purchase returns SQLite read fallback:", err);
+      }
+    }
+    return [...(sqliteEngine.getSnapshot().purchaseReturns || [])];
   }
 
   async saveControlledDrugLog(log: ControlledDrugLogEntity): Promise<void> {
@@ -515,12 +598,12 @@ export class SQLiteInvoiceRepository implements IInvoiceRepository {
         closed_by_user_id, closed_by_name, status,
         opening_balance, cash_sales_total, credit_sales_total,
         returns_total, credit_returns_total, debt_collections_total,
-        supplier_payments_total, cash_purchases_total, petty_cash_total,
+        supplier_payments_total, supplier_refunds_total, cash_purchases_total, petty_cash_total,
         expected_drawer_cash, actual_drawer_cash, variance,
         safe_drop_amount, next_shift_float, branch_id
       ) VALUES (
         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-        $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23
+        $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24
       );`,
       [
         shift.id,
@@ -538,6 +621,7 @@ export class SQLiteInvoiceRepository implements IInvoiceRepository {
         shift.creditReturnsTotal ?? 0,
         shift.debtCollectionsTotal ?? 0,
         shift.supplierPaymentsTotal ?? 0,
+        shift.supplierRefundsTotal ?? 0,
         shift.cashPurchasesTotal ?? 0,
         shift.pettyCashTotal,
         shift.expectedDrawerCash,

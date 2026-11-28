@@ -7,6 +7,8 @@ import {
   PurchaseInvoiceEntity,
   PurchaseOrderEntity,
   PurchaseOrderStatus,
+  PurchaseReturnEntity,
+  PurchaseReturnSettlementMode,
   ShiftSummaryEntity,
   SupplierEntity,
   SyncQueueItemEntity,
@@ -34,6 +36,7 @@ export interface BackupSnapshotData {
   users?: UserEntity[];
   suppliers?: SupplierEntity[];
   purchaseOrders?: PurchaseOrderEntity[];
+  purchaseReturns?: PurchaseReturnEntity[];
 }
 
 export interface FullBackupPayload {
@@ -54,6 +57,7 @@ export interface NormalizedRestorePayload {
   overwriteUsersTable: boolean;
   overwriteSuppliersTable: boolean;
   overwritePurchaseOrdersTable: boolean;
+  overwritePurchaseReturnsTable: boolean;
 }
 
 /**
@@ -152,6 +156,38 @@ export const normalizeBackupPurchaseOrder = (
 };
 
 /**
+ * تطبيع سجل مرتجع مشتريات مستعاد من النسخة الاحتياطية لضمان توافق الحقول مع جدول purchase_returns
+ */
+export const normalizeBackupPurchaseReturn = (
+  raw: PurchaseReturnEntity,
+): PurchaseReturnEntity => {
+  const settlementMode: PurchaseReturnSettlementMode =
+    raw.settlementMode === "CASH_REFUND" ? "CASH_REFUND" : "CREDIT_NOTE";
+
+  return {
+    id: String(raw.id),
+    supplierId: raw.supplierId ? String(raw.supplierId) : undefined,
+    supplierName: String(raw.supplierName || "").trim(),
+    sourcePurchaseInvoiceId: raw.sourcePurchaseInvoiceId
+      ? String(raw.sourcePurchaseInvoiceId)
+      : undefined,
+    settlementMode,
+    totalAmount: Number(raw.totalAmount || 0),
+    items: Array.isArray(raw.items) ? raw.items : [],
+    notes: raw.notes ? String(raw.notes).trim() || undefined : undefined,
+    shiftId: raw.shiftId ? String(raw.shiftId) : undefined,
+    performedByUserId: raw.performedByUserId
+      ? String(raw.performedByUserId)
+      : undefined,
+    performedByName: raw.performedByName
+      ? String(raw.performedByName)
+      : undefined,
+    createdAt: raw.createdAt || new Date().toISOString(),
+    branchId: raw.branchId || CURRENT_BRANCH_ID,
+  };
+};
+
+/**
  * تحليل ملف النسخة الاحتياطية والتحقق من سلامته وتطبيع كافة الكيانات المستعادة
  */
 export const parseAndValidateBackupJson = (
@@ -188,6 +224,7 @@ export const parseAndValidateBackupJson = (
     users: rawUsers,
     suppliers: rawSuppliers,
     purchaseOrders: rawPurchaseOrders,
+    purchaseReturns: rawPurchaseReturns,
   } = parsed.data;
 
   // معالجة الموظفين مع ضمان وجود مدير نشط واحد على الأقل لتفادي قفل النظام
@@ -231,6 +268,16 @@ export const parseAndValidateBackupJson = (
       .filter((o) => Boolean(o.id && o.supplierName));
   }
 
+  // معالجة مرتجعات المشتريات للمستودعات
+  const overwritePurchaseReturnsTable = Array.isArray(rawPurchaseReturns);
+  let normalizedPurchaseReturns: PurchaseReturnEntity[] | undefined;
+
+  if (overwritePurchaseReturnsTable) {
+    normalizedPurchaseReturns = rawPurchaseReturns
+      .map(normalizeBackupPurchaseReturn)
+      .filter((r) => Boolean(r.id && r.supplierName));
+  }
+
   return {
     snapshot: {
       products,
@@ -244,11 +291,13 @@ export const parseAndValidateBackupJson = (
       users: normalizedUsers,
       suppliers: normalizedSuppliers,
       purchaseOrders: normalizedPurchaseOrders,
+      purchaseReturns: normalizedPurchaseReturns,
     },
     settings: parsed.settings,
     exportedAt: parsed.meta?.exportedAt || new Date().toISOString(),
     overwriteUsersTable,
     overwriteSuppliersTable,
     overwritePurchaseOrdersTable,
+    overwritePurchaseReturnsTable,
   };
 };

@@ -89,6 +89,24 @@ const bootstrapSQLiteTables = async (db: Database) => {
   `);
 
   await db.execute(`
+    CREATE TABLE IF NOT EXISTS purchase_returns (
+      id TEXT PRIMARY KEY NOT NULL,
+      supplier_id TEXT,
+      supplier_name TEXT NOT NULL,
+      source_purchase_invoice_id TEXT,
+      settlement_mode TEXT NOT NULL,
+      total_amount REAL NOT NULL,
+      items_json TEXT NOT NULL,
+      notes TEXT,
+      shift_id TEXT,
+      performed_by_user_id TEXT,
+      performed_by_name TEXT,
+      created_at TEXT NOT NULL,
+      branch_id TEXT DEFAULT 'MAIN_BRANCH' NOT NULL
+    );
+  `);
+
+  await db.execute(`
     CREATE TABLE IF NOT EXISTS controlled_drug_logs (
       id TEXT PRIMARY KEY NOT NULL,
       invoice_id TEXT NOT NULL,
@@ -140,6 +158,7 @@ const bootstrapSQLiteTables = async (db: Database) => {
       credit_returns_total REAL NOT NULL DEFAULT 0,
       debt_collections_total REAL NOT NULL DEFAULT 0,
       supplier_payments_total REAL NOT NULL DEFAULT 0,
+      supplier_refunds_total REAL NOT NULL DEFAULT 0,
       cash_purchases_total REAL NOT NULL DEFAULT 0,
       petty_cash_total REAL NOT NULL DEFAULT 0,
       expected_drawer_cash REAL NOT NULL DEFAULT 0,
@@ -259,6 +278,7 @@ const bootstrapSQLiteTables = async (db: Database) => {
     "ALTER TABLE shifts ADD COLUMN opened_by_user_id TEXT;",
     "ALTER TABLE shifts ADD COLUMN closed_by_user_id TEXT;",
     "ALTER TABLE shifts ADD COLUMN closed_by_name TEXT;",
+    "ALTER TABLE shifts ADD COLUMN supplier_refunds_total REAL NOT NULL DEFAULT 0;",
     // أعمدة توثيق المنفّذ في جدول المصاريف النثرية (cash_expenses)
     "ALTER TABLE cash_expenses ADD COLUMN performed_by_user_id TEXT;",
     "ALTER TABLE cash_expenses ADD COLUMN performed_by_name TEXT;",
@@ -327,6 +347,16 @@ const bootstrapSQLiteTables = async (db: Database) => {
   );
   await db.execute(
     "CREATE INDEX IF NOT EXISTS idx_purchase_invoices_order_id ON purchase_invoices(purchase_order_id);",
+  );
+
+  await db.execute(
+    "CREATE INDEX IF NOT EXISTS idx_purchase_returns_supplier ON purchase_returns(supplier_name);",
+  );
+  await db.execute(
+    "CREATE INDEX IF NOT EXISTS idx_purchase_returns_shift_id ON purchase_returns(shift_id);",
+  );
+  await db.execute(
+    "CREATE INDEX IF NOT EXISTS idx_purchase_returns_created_at ON purchase_returns(created_at);",
   );
 };
 

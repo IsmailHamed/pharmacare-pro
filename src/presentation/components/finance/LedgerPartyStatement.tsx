@@ -6,6 +6,7 @@ import {
   LedgerInvoiceItem,
   LedgerPaymentItem,
   LedgerPurchaseInvoiceItem,
+  LedgerPurchaseReturnItem,
   StatementFilter,
   buildChronologicalStatementRows,
   buildWhatsAppStatementText,
@@ -27,12 +28,18 @@ import {
   UserCheck,
 } from "lucide-react";
 
-export type { LedgerInvoiceItem, LedgerPurchaseInvoiceItem, LedgerPaymentItem };
+export type {
+  LedgerInvoiceItem,
+  LedgerPurchaseInvoiceItem,
+  LedgerPurchaseReturnItem,
+  LedgerPaymentItem,
+};
 
 interface Props {
   party: PartyAccountSummary | null;
   invoices: LedgerInvoiceItem[];
   purchaseInvoices: LedgerPurchaseInvoiceItem[];
+  purchaseReturns?: LedgerPurchaseReturnItem[];
   ledgerPayments: LedgerPaymentItem[];
   onOpenPayment: (party: PartyAccountSummary) => void;
   onReprintVoucher: (voucher: LedgerVoucherReceiptData) => void;
@@ -46,12 +53,19 @@ export const LedgerPartyStatement: React.FC<Props> = ({
   party,
   invoices,
   purchaseInvoices,
+  purchaseReturns,
   ledgerPayments,
   onOpenPayment,
   onReprintVoucher,
 }) => {
   const settings = usePosStore((s) => s.settings);
   const setNotification = usePosStore((s) => s.setNotification);
+  const storePurchaseReturns = usePosStore((s) => s.purchaseReturns);
+
+  const resolvedPurchaseReturns = useMemo(
+    () => purchaseReturns ?? storePurchaseReturns ?? [],
+    [purchaseReturns, storePurchaseReturns],
+  );
 
   const [filterKind, setFilterKind] = useState<StatementFilter>("ALL");
   const [newestFirst, setNewestFirst] = useState(true);
@@ -71,9 +85,16 @@ export const LedgerPartyStatement: React.FC<Props> = ({
         party,
         invoices,
         purchaseInvoices,
+        purchaseReturns: resolvedPurchaseReturns,
         ledgerPayments,
       }),
-    [party, invoices, purchaseInvoices, ledgerPayments],
+    [
+      party,
+      invoices,
+      purchaseInvoices,
+      resolvedPurchaseReturns,
+      ledgerPayments,
+    ],
   );
 
   const displayedRows = useMemo(() => {
