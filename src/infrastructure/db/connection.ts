@@ -64,6 +64,7 @@ const bootstrapSQLiteTables = async (db: Database) => {
       shift_id TEXT,
       performed_by_user_id TEXT,
       performed_by_name TEXT,
+      return_source_invoice_id TEXT,
       branch_id TEXT DEFAULT 'MAIN_BRANCH' NOT NULL
     );
   `);
@@ -260,6 +261,8 @@ const bootstrapSQLiteTables = async (db: Database) => {
     "ALTER TABLE ledger_payments ADD COLUMN performed_by_name TEXT;",
     // عمود ربط فاتورة الشراء بأمر الشراء المصدر (purchase_invoices)
     "ALTER TABLE purchase_invoices ADD COLUMN purchase_order_id TEXT;",
+
+    "ALTER TABLE invoices ADD COLUMN return_source_invoice_id TEXT;",
   ];
   for (const stmt of safeAlterStatements) {
     try {
@@ -300,6 +303,10 @@ const bootstrapSQLiteTables = async (db: Database) => {
   await db.execute(
     "CREATE INDEX IF NOT EXISTS idx_invoices_shift_id ON invoices(shift_id);",
   );
+  await db.execute(
+    "CREATE INDEX IF NOT EXISTS idx_invoices_return_source ON invoices(return_source_invoice_id);",
+  );
+
   await db.execute(
     "CREATE INDEX IF NOT EXISTS idx_cash_expenses_shift_id ON cash_expenses(shift_id);",
   );

@@ -2,11 +2,13 @@ import {
   CartItemEntity,
   ControlledDrugLogEntity,
   BatchEntity,
+  ProductEntity,
 } from "../../domain/entities";
 import { InvoiceEntity } from "../../domain/entities/Invoice";
 import { IProductRepository } from "../../domain/repositories/IProductRepository";
 import { IInvoiceRepository } from "../../domain/repositories/IInvoiceRepository";
 import { IBatchRepository } from "../../domain/repositories/IBatchRepository";
+import { validateReturnCartAgainstSource } from "../../domain/utils/returnTracker";
 import { CalculateFIFOUseCase } from "./CalculateFIFO";
 import { CURRENT_BRANCH_ID } from "../../infrastructure/db/database";
 import { v4 as uuidv4 } from "uuid";
@@ -15,6 +17,7 @@ export interface CheckoutAuditContext {
   shiftId?: string;
   performedByUserId?: string;
   performedByName?: string;
+  returnSourceInvoiceId?: string;
 }
 
 export class CompleteCheckoutUseCase {
@@ -27,7 +30,7 @@ export class CompleteCheckoutUseCase {
   ) {}
 
   /**
-   * تنفيذ عملية إتمام البيع أو المرتجع مع تطبيق FIFO صارم وتوثيق الأدوية المراقبة ومنفّذ الفاتورة
+   * تنفيذ عملية إتمام البيع أو المرتجع مع تطبيق FIFO صارم ومنع تكرار/تجاوز المرتجع وتوثيق الأدوية المراقبة والمنفّذ
    */
   async execute(
     cart: CartItemEntity[],
@@ -39,6 +42,36 @@ export class CompleteCheckoutUseCase {
   ): Promise<InvoiceEntity> {
     if (cart.length === 0) {
       throw new Error("لا يمكن إتمام العملية، السلة فارغة.");
+    }
+
+    // التحقق الصارم من سقف الكميات القابلة للإرجاع ومنع تكرار المرتجع للفاتورة الأصلية
+    const normalizedReturnSourceId =
+      invoiceType === "RETURN"
+        ? auditContext?.returnSourceInvoiceId?.trim() || undefined
+        : undefined;
+
+    if (normalizedReturnSourceId) {
+      const allInvoices = await this.invoiceRepo.getAllInvoices();
+      const sourceInvoice = allInvoices.find(
+        (inv) => inv.id === normalizedReturnSourceId && inv.type === "SALE",
+      );
+
+      if (!sourceInvoice) {
+        throw new Error(
+          `لم يتم العثور على فاتورة المبيعات الأصلية (${normalizedReturnSourceId}) للتحقق من المرتجع.`,
+        );
+      }
+
+      const validation = validateReturnCartAgainstSource(
+        cart,
+        sourceInvoice,
+        allInvoices,
+      );
+      if (!validation.valid) {
+        throw new Error(
+          validation.message || "الكميات المطلوب إرجاعها غير صالحة.",
+        );
+      }
     }
 
     // التحقق الصارم من وجود بيانات الوصفة والمريض لأي دواء مراقب
@@ -72,9 +105,12 @@ export class CompleteCheckoutUseCase {
     const invoiceId = `INV-${Date.now()}`;
     const createdAt = new Date().toISOString();
 
+    // تتبّع أحدث حالة رصيد لكل صنف أثناء التنفيذ لمعالجة وجود سطرَي علبة وشريط لنفس الدواء في سلة واحدة بدقة
+    const runningProducts = new Map<string, ProductEntity>();
+
     // 2. معالجة المخزون بنظام التجزئة و FIFO
     for (const item of cart) {
-      const product = item.product;
+      const product = runningProducts.get(item.product.id) || item.product;
       const stripsPerPack = Math.max(1, product.stripsPerPack);
       const unitCost =
         item.unit === "pack"
@@ -104,6 +140,13 @@ export class CompleteCheckoutUseCase {
             fifoResult.updatedBatches,
           );
         }
+
+        runningProducts.set(product.id, {
+          ...product,
+          stockPacks: fifoResult.newStockPacks,
+          stockLooseStrips: fifoResult.newStockLooseStrips,
+          batches: fifoResult.updatedBatches,
+        });
 
         const primaryBatchNumber =
           fifoResult.allocations[0]?.batchNumber ||
@@ -171,6 +214,12 @@ export class CompleteCheckoutUseCase {
           await this.batchRepo.saveBatch(product.id, targetBatch);
         }
 
+        runningProducts.set(product.id, {
+          ...product,
+          stockPacks: newPacks,
+          stockLooseStrips: newLooseStrips,
+        });
+
         enrichedItems.push({ ...item });
       }
     }
@@ -199,6 +248,7 @@ export class CompleteCheckoutUseCase {
       shiftId: auditContext?.shiftId,
       performedByUserId: auditContext?.performedByUserId,
       performedByName: auditContext?.performedByName?.trim() || undefined,
+      returnSourceInvoiceId: normalizedReturnSourceId,
       branchId: CURRENT_BRANCH_ID,
     };
 

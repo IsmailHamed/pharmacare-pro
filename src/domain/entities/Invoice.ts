@@ -15,5 +15,6 @@ export interface InvoiceEntity {
   shiftId?: string; // رقم الوردية التي صُدرت خلالها الفاتورة
   performedByUserId?: string; // معرّف المستخدم الذي نفّذ الفاتورة
   performedByName?: string; // اسم المستخدم الذي نفّذ الفاتورة
+  returnSourceInvoiceId?: string; // رقم فاتورة البيع الأصلية في حال كانت الفاتورة مرتجعاً
   branchId: string;
 }

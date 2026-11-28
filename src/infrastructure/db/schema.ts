@@ -57,6 +57,7 @@ export const invoicesTable = sqliteTable("invoices", {
   shiftId: text("shift_id"),
   performedByUserId: text("performed_by_user_id"),
   performedByName: text("performed_by_name"),
+  returnSourceInvoiceId: text("return_source_invoice_id"),
   branchId: text("branch_id").notNull().default("MAIN_BRANCH"),
 });
 

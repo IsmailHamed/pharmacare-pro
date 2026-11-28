@@ -65,8 +65,8 @@ export class SQLiteInvoiceRepository implements IInvoiceRepository {
         `INSERT OR REPLACE INTO invoices (
           id, type, payment_mode, customer_name, subtotal, discount_percent,
           total_amount, total_cost_amount, net_profit, items_json, created_at,
-          shift_id, performed_by_user_id, performed_by_name, branch_id
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15);`,
+          shift_id, performed_by_user_id, performed_by_name,return_source_invoice_id, branch_id
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,$16);`,
         [
           invoice.id,
           invoice.type,
@@ -82,6 +82,7 @@ export class SQLiteInvoiceRepository implements IInvoiceRepository {
           invoice.shiftId || null,
           invoice.performedByUserId || null,
           invoice.performedByName || null,
+          invoice.returnSourceInvoiceId || null,
           invoice.branchId,
         ],
       );

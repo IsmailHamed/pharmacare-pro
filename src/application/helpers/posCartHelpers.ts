@@ -6,6 +6,10 @@ import {
   InvoiceEntity,
   ProductEntity,
 } from "../../domain/entities";
+import {
+  InvoiceReturnSummary,
+  buildRemainingReturnCartItems,
+} from "../../domain/utils/returnTracker";
 
 export type CartUnit = "pack" | "strip";
 export type CartInvoiceMode = "SALE" | "RETURN";
@@ -18,6 +22,9 @@ export interface ProductExpiryInspection {
 export interface CartQtyDeltaResult {
   updatedCart: CartItemEntity[];
   stockExceeded: boolean;
+  returnLimitExceeded: boolean;
+  exceededProduct?: ProductEntity;
+  maxReturnStrips?: number;
 }
 
 export type CartUnitToggleResult =
@@ -27,6 +34,11 @@ export type CartUnitToggleResult =
       status: "INSUFFICIENT_STOCK";
       product: ProductEntity;
       nextUnit: CartUnit;
+    }
+  | {
+      status: "RETURN_LIMIT_EXCEEDED";
+      product: ProductEntity;
+      maxReturnStrips: number;
     }
   | {
       status: "UPDATED";
@@ -66,6 +78,19 @@ export const generateHeldInvoiceId = (): string =>
 
 export const getTotalAvailableStrips = (product: ProductEntity): number =>
   product.stockPacks * product.stripsPerPack + product.stockLooseStrips;
+
+export const getCartStripsForProduct = (
+  cart: CartItemEntity[],
+  productId: string,
+  excludeCartKey?: string,
+): number =>
+  cart.reduce((sum, item) => {
+    if (item.product.id !== productId || item.cartKey === excludeCartKey) {
+      return sum;
+    }
+    const spp = Math.max(1, item.product.stripsPerPack);
+    return sum + (item.unit === "pack" ? item.qty * spp : item.qty);
+  }, 0);
 
 /**
  * فحص صلاحية التشغيلات النشطة (التي تحتوي رصيداً موجباً) قبل صرف الدواء
@@ -129,15 +154,19 @@ export const upsertCartItem = (
 };
 
 /**
- * تعديل كمية بند في السلة مع التحقق من سقف الرصيد المتاح في وضع البيع
+ * تعديل كمية بند في السلة مع التحقق من سقف الرصيد (في البيع) وسقف الفاتورة الأصلية (في المرتجع)
  */
 export const applyCartQtyDelta = (
   cart: CartItemEntity[],
   cartKey: string,
   delta: number,
   invoiceMode: CartInvoiceMode,
+  maxReturnStripsByProduct?: Map<string, number>,
 ): CartQtyDeltaResult => {
   let stockExceeded = false;
+  let returnLimitExceeded = false;
+  let exceededProduct: ProductEntity | undefined;
+  let maxReturnStrips: number | undefined;
 
   const updatedCart = cart
     .map((item) => {
@@ -146,12 +175,29 @@ export const applyCartQtyDelta = (
       const newQty = item.qty + delta;
       if (newQty <= 0) return null;
 
+      const spp = Math.max(1, item.product.stripsPerPack);
+      const otherStripsSameProduct = getCartStripsForProduct(
+        cart,
+        item.product.id,
+        item.cartKey,
+      );
+      const requestedStrips =
+        otherStripsSameProduct + (item.unit === "pack" ? newQty * spp : newQty);
+
       if (delta > 0 && invoiceMode === "SALE") {
         const maxStrips = getTotalAvailableStrips(item.product);
-        const requestedStrips =
-          item.unit === "pack" ? newQty * item.product.stripsPerPack : newQty;
         if (requestedStrips > maxStrips) {
           stockExceeded = true;
+          return item;
+        }
+      }
+
+      if (delta > 0 && invoiceMode === "RETURN" && maxReturnStripsByProduct) {
+        const allowedStrips = maxReturnStripsByProduct.get(item.product.id);
+        if (allowedStrips !== undefined && requestedStrips > allowedStrips) {
+          returnLimitExceeded = true;
+          exceededProduct = item.product;
+          maxReturnStrips = allowedStrips;
           return item;
         }
       }
@@ -160,16 +206,23 @@ export const applyCartQtyDelta = (
     })
     .filter((item): item is CartItemEntity => item !== null);
 
-  return { updatedCart, stockExceeded };
+  return {
+    updatedCart,
+    stockExceeded,
+    returnLimitExceeded,
+    exceededProduct,
+    maxReturnStrips,
+  };
 };
 
 /**
- * تبديل وحدة الصنف بين علبة وشريط فرط مع دمج البنود المتطابقة والتحقق من الرصيد في وضع البيع
+ * تبديل وحدة الصنف بين علبة وشريط فرط مع دمج البنود المتطابقة والتحقق من الرصيد أو سقف المرتجع
  */
 export const applyCartUnitToggle = (
   cart: CartItemEntity[],
   cartKey: string,
   invoiceMode: CartInvoiceMode,
+  maxReturnStripsByProduct?: Map<string, number>,
 ): CartUnitToggleResult => {
   const targetItem = cart.find((item) => item.cartKey === cartKey);
   if (!targetItem) return { status: "NOT_FOUND" };
@@ -183,26 +236,33 @@ export const applyCartUnitToggle = (
   const nextUnitPrice = calculateUnitPrice(targetItem.product, nextUnit);
   const nextCartKey = generateCartKey(targetItem.product.id, nextUnit);
 
+  const existingSameTargetUnit = cart.find(
+    (item) => item.cartKey === nextCartKey && item.cartKey !== cartKey,
+  );
+  const mergedQty =
+    targetItem.qty + (existingSameTargetUnit ? existingSameTargetUnit.qty : 0);
+  const neededStrips =
+    nextUnit === "pack" ? mergedQty * stripsPerPack : mergedQty;
+
   if (invoiceMode === "SALE") {
     const maxStrips =
       targetItem.product.stockPacks * stripsPerPack +
       targetItem.product.stockLooseStrips;
-
-    const existingSameTargetUnit = cart.find(
-      (item) => item.cartKey === nextCartKey && item.cartKey !== cartKey,
-    );
-    const mergedQty =
-      targetItem.qty +
-      (existingSameTargetUnit ? existingSameTargetUnit.qty : 0);
-
-    const neededStrips =
-      nextUnit === "pack" ? mergedQty * stripsPerPack : mergedQty;
 
     if (neededStrips > maxStrips) {
       return {
         status: "INSUFFICIENT_STOCK",
         product: targetItem.product,
         nextUnit,
+      };
+    }
+  } else if (invoiceMode === "RETURN" && maxReturnStripsByProduct) {
+    const allowedStrips = maxReturnStripsByProduct.get(targetItem.product.id);
+    if (allowedStrips !== undefined && neededStrips > allowedStrips) {
+      return {
+        status: "RETURN_LIMIT_EXCEEDED",
+        product: targetItem.product,
+        maxReturnStrips: allowedStrips,
       };
     }
   }
@@ -310,25 +370,14 @@ export const findSaleInvoiceByQuery = (
 };
 
 /**
- * بناء بنود سلة المرتجع مع ربط كل صنف بأحدث بياناته في المخزون والإبقاء على سعر البيع الأصلي
+ * بناء بنود سلة المرتجع بالمتبقي القابل للإرجاع فقط مع ربط كل صنف بأحدث بياناته في المخزون
  */
 export const buildRestoredReturnItems = (
   targetInvoice: InvoiceEntity,
   currentProducts: ProductEntity[],
-): CartItemEntity[] =>
-  targetInvoice.items.map((item) => {
-    const latestProduct =
-      currentProducts.find((p) => p.id === item.product.id) || item.product;
-    return {
-      cartKey: generateCartKey(latestProduct.id, item.unit),
-      product: latestProduct,
-      unit: item.unit,
-      qty: item.qty,
-      unitPrice: item.unitPrice,
-      isControlled: latestProduct.isControlled,
-      controlledMeta: item.controlledMeta,
-    };
-  });
+  allInvoices: InvoiceEntity[],
+): { summary: InvoiceReturnSummary; items: CartItemEntity[] } =>
+  buildRemainingReturnCartItems(targetInvoice, currentProducts, allInvoices);
 
 /**
  * إنشاء كيان فاتورة معلّقة جديدة مع تسمية افتراضية مرقّمة

@@ -2,6 +2,10 @@ import React, { useMemo, useState } from "react";
 import { usePosStore } from "../../../application/store/usePosStore";
 import { InvoiceEntity } from "../../../domain/entities/Invoice";
 import {
+  InvoiceReturnSummary,
+  computeInvoiceReturnSummary,
+} from "../../../domain/utils/returnTracker";
+import {
   DEFAULT_DATE_RANGE,
   DateRangeValue,
   isDateRangeActive,
@@ -70,6 +74,8 @@ export const InvoicesHistoryTab: React.FC<Props> = ({
   );
 
   const resolvedInvoices = invoices ?? storeInvoices;
+  const allInvoicesForTracking =
+    storeInvoices.length > 0 ? storeInvoices : resolvedInvoices;
 
   const [searchQuery, setSearchQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<InvoiceTypeFilter>("ALL");
@@ -93,6 +99,20 @@ export const InvoicesHistoryTab: React.FC<Props> = ({
     [resolvedInvoices],
   );
 
+  // خريطة حالة الإرجاع لكل فاتورة مبيعات (لم تُرجع / جزئية / كاملة)
+  const returnSummaryMap = useMemo(() => {
+    const map = new Map<string, InvoiceReturnSummary>();
+    resolvedInvoices.forEach((inv) => {
+      if (inv.type === "SALE") {
+        map.set(
+          inv.id,
+          computeInvoiceReturnSummary(inv, allInvoicesForTracking),
+        );
+      }
+    });
+    return map;
+  }, [resolvedInvoices, allInvoicesForTracking]);
+
   // فلترة الفواتير حسب نوع الفاتورة وطريقة الدفع ونطاق التواريخ ونص البحث
   const matchedInvoices = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -105,6 +125,9 @@ export const InvoicesHistoryTab: React.FC<Props> = ({
       if (!q) return true;
 
       const matchesId = inv.id.toLowerCase().includes(q);
+      const matchesReturnSource = (inv.returnSourceInvoiceId || "")
+        .toLowerCase()
+        .includes(q);
       const matchesCustomer = (inv.customerName || "")
         .toLowerCase()
         .includes(q);
@@ -120,6 +143,7 @@ export const InvoicesHistoryTab: React.FC<Props> = ({
 
       return (
         matchesId ||
+        matchesReturnSource ||
         matchesCustomer ||
         matchesPerformer ||
         matchesShift ||
@@ -207,8 +231,9 @@ export const InvoicesHistoryTab: React.FC<Props> = ({
   };
 
   const handleReturnInvoice = (invoice: InvoiceEntity) => {
-    // منع استرداد الفاتورة إلى شاشة المرتجع إذا كان المستخدم لا يمتلك الصلاحية
+    // منع استرداد الفاتورة إلى شاشة المرتجع إذا كان المستخدم لا يمتلك الصلاحية أو أُرجعت بالكامل
     if (!canProcessReturn) return;
+    if (returnSummaryMap.get(invoice.id)?.status === "FULL") return;
 
     const ok = loadInvoiceForReturn(invoice.id);
     if (ok) {
@@ -248,7 +273,7 @@ export const InvoicesHistoryTab: React.FC<Props> = ({
               accent="emerald"
               searchValue={searchQuery}
               onSearchChange={setSearchQuery}
-              searchPlaceholder="ابحث برقم الفاتورة (INV-...)، العميل، الموظف المنفّذ، الوردية، أو الدواء..."
+              searchPlaceholder="ابحث برقم الفاتورة (INV-...)، مرجع المرتجع، العميل، الموظف، الوردية، أو الدواء..."
               filters={
                 <>
                   <FilterPills
@@ -417,6 +442,11 @@ export const InvoicesHistoryTab: React.FC<Props> = ({
         {pagination.visibleItems.map((inv) => {
           const isExpanded = Boolean(expandedIds[inv.id]);
           const isSale = inv.type === "SALE";
+          const returnSummary = isSale
+            ? returnSummaryMap.get(inv.id)
+            : undefined;
+          const isFullyReturned = returnSummary?.status === "FULL";
+          const isPartiallyReturned = returnSummary?.status === "PARTIAL";
 
           return (
             <React.Fragment key={inv.id}>
@@ -451,15 +481,41 @@ export const InvoicesHistoryTab: React.FC<Props> = ({
 
                 {columnsState.isVisible("type") && (
                   <td className="py-3 px-3 text-center whitespace-nowrap">
-                    <span
-                      className={`text-[10px] px-2 py-0.5 rounded-full font-bold border ${
-                        isSale
-                          ? "bg-emerald-950 text-emerald-300 border-emerald-800"
-                          : "bg-rose-950 text-rose-300 border-rose-800"
-                      }`}
-                    >
-                      {isSale ? "فاتورة بيع" : "فاتورة مرتجع"}
-                    </span>
+                    <div className="inline-flex flex-col items-center gap-1">
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded-full font-bold border ${
+                          isSale
+                            ? "bg-emerald-950 text-emerald-300 border-emerald-800"
+                            : "bg-rose-950 text-rose-300 border-rose-800"
+                        }`}
+                      >
+                        {isSale ? "فاتورة بيع" : "فاتورة مرتجع"}
+                      </span>
+
+                      {isSale && isFullyReturned && (
+                        <span
+                          title={`مرتجعات مرتبطة: ${returnSummary?.linkedReturnIds.join("، ")}`}
+                          className="text-[9.5px] px-2 py-0.5 rounded-full font-bold bg-slate-800 text-slate-300 border border-slate-600"
+                        >
+                          مُرجَعة بالكامل
+                        </span>
+                      )}
+
+                      {isSale && isPartiallyReturned && (
+                        <span
+                          title={`مرتجعات مرتبطة: ${returnSummary?.linkedReturnIds.join("، ")}`}
+                          className="text-[9.5px] px-2 py-0.5 rounded-full font-bold bg-amber-950/80 text-amber-300 border border-amber-700/80"
+                        >
+                          مُرجَعة جزئياً
+                        </span>
+                      )}
+
+                      {!isSale && inv.returnSourceInvoiceId && (
+                        <span className="text-[9.5px] font-mono text-amber-300/90">
+                          أصل: {inv.returnSourceInvoiceId}
+                        </span>
+                      )}
+                    </div>
                   </td>
                 )}
 
@@ -546,16 +602,23 @@ export const InvoicesHistoryTab: React.FC<Props> = ({
                       طباعة
                     </button>
 
-                    {/* يظهر زر الاسترداد للمرتجع فقط لمن يمتلك صلاحية canProcessReturn */}
+                    {/* يظهر زر الاسترداد للمرتجع فقط لمن يمتلك صلاحية canProcessReturn ويُعطّل للفواتير المُرجَعة بالكامل */}
                     {canProcessReturn && isSale && (
                       <button
                         type="button"
+                        disabled={isFullyReturned}
                         onClick={(e) => {
                           e.stopPropagation();
                           handleReturnInvoice(inv);
                         }}
-                        title="استرداد الفاتورة بالكامل لشاشة المرتجع"
-                        className="p-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600 border border-amber-600/60 text-amber-300 hover:text-white transition"
+                        title={
+                          isFullyReturned
+                            ? "تم إرجاع كامل أصناف هذه الفاتورة مسبقاً"
+                            : isPartiallyReturned
+                              ? "استرداد الكميات المتبقية فقط من الفاتورة لشاشة المرتجع"
+                              : "استرداد الفاتورة لشاشة المرتجع"
+                        }
+                        className="p-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600 border border-amber-600/60 text-amber-300 hover:text-white disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-amber-600/20 disabled:hover:text-amber-300 transition"
                       >
                         <Undo2 className="w-3.5 h-3.5" />
                       </button>
@@ -579,7 +642,7 @@ export const InvoicesHistoryTab: React.FC<Props> = ({
                 <InvoiceHistoryExpandedRow
                   invoice={inv}
                   colSpan={columnsState.visibleCount + 1}
-                  canProcessReturn={canProcessReturn}
+                  canProcessReturn={canProcessReturn && !isFullyReturned}
                   onReprint={handleReprint}
                   onReturnInvoice={handleReturnInvoice}
                 />

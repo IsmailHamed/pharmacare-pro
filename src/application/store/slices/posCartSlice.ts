@@ -3,6 +3,10 @@ import {
   ControlledDrugMeta,
   ProductEntity,
 } from "../../../domain/entities";
+import {
+  computeInvoiceReturnSummary,
+  formatStripsLabel,
+} from "../../../domain/utils/returnTracker";
 import { CompleteCheckoutUseCase } from "../../use-cases/CompleteCheckoutUseCase";
 import { ClinicalDecisionUseCase } from "../../use-cases/ClinicalDecisionUseCase";
 import {
@@ -12,6 +16,7 @@ import {
   buildRestoredReturnItems,
   computeResumedInvoiceTransition,
   findSaleInvoiceByQuery,
+  getCartStripsForProduct,
   getTotalAvailableStrips,
   inspectProductExpiry,
   parseScannedBarcode,
@@ -63,6 +68,22 @@ export type PosCartSlice = Pick<
 
 export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
   /**
+   * حساب خريطة الحد الأقصى القابل للإرجاع (بالشريط) عند ربط السلة بفاتورة مبيعات أصلية
+   */
+  const getActiveReturnLimitsMap = (): Map<string, number> | undefined => {
+    const { invoiceMode, returnSourceInvoiceId, invoices } = get();
+    if (invoiceMode !== "RETURN" || !returnSourceInvoiceId) return undefined;
+
+    const sourceInvoice = invoices.find(
+      (inv) => inv.id === returnSourceInvoiceId && inv.type === "SALE",
+    );
+    if (!sourceInvoice) return undefined;
+
+    return computeInvoiceReturnSummary(sourceInvoice, invoices)
+      .remainingStripsByProduct;
+  };
+
+  /**
    * دالة داخلية موحدة لإدراج صنف بالسلة وإطلاق النغمة الصوتية المناسبة دون تداخل
    */
   const insertCartItem = (
@@ -108,7 +129,6 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
     lastPrintedInvoice: null,
 
     setInvoiceMode: (invoiceMode) => {
-      // منع التحويل إلى وضع المرتجع إذا لم يمتلك المستخدم الحالي صلاحية إجراء المرتجعات
       if (
         invoiceMode === "RETURN" &&
         !get().currentUser?.permissions.canProcessReturn
@@ -134,7 +154,6 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
     toggleReturnMode: () => {
       const nextMode = get().invoiceMode === "SALE" ? "RETURN" : "SALE";
 
-      // التحقق من صلاحية المرتجع قبل السماح بالتبديل من البيع إلى المرتجع (زر الواجهة أو اختصار F6)
       if (
         nextMode === "RETURN" &&
         !get().currentUser?.permissions.canProcessReturn
@@ -174,15 +193,49 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
     setLastPrintedInvoice: (lastPrintedInvoice) => set({ lastPrintedInvoice }),
 
     requestAddToCart: (product, unit) => {
-      const { invoiceMode } = get();
+      const { invoiceMode, returnSourceInvoiceId, invoices, cart } = get();
       let expiredWarningBatch: BatchEntity | null = null;
 
-      // التحقق من توفر الرصيد وصلاحية التشغيلات قبل الإضافة في حالة البيع
+      if (invoiceMode === "RETURN" && returnSourceInvoiceId) {
+        const sourceInvoice = invoices.find(
+          (inv) => inv.id === returnSourceInvoiceId && inv.type === "SALE",
+        );
+        if (sourceInvoice) {
+          const summary = computeInvoiceReturnSummary(sourceInvoice, invoices);
+          const itemSummary = summary.itemsByProduct.get(product.id);
+
+          if (!itemSummary) {
+            SoundFeedbackService.playWarningBuzzer();
+            set({
+              notification: {
+                type: "error",
+                message: `الصنف (${product.name}) غير مدرج في الفاتورة الأصلية (${sourceInvoice.id}).`,
+              },
+            });
+            return;
+          }
+
+          const neededStrips = unit === "pack" ? itemSummary.stripsPerPack : 1;
+          const currentStrips = getCartStripsForProduct(cart, product.id);
+          if (currentStrips + neededStrips > itemSummary.remainingStrips) {
+            SoundFeedbackService.playWarningBuzzer();
+            set({
+              notification: {
+                type: "warning",
+                message: `الحد الأقصى المتاح لإرجاع (${product.name}) من الفاتورة (${sourceInvoice.id}) هو ${formatStripsLabel(itemSummary.remainingStrips, itemSummary.stripsPerPack)}.`,
+              },
+            });
+            return;
+          }
+        }
+      }
+
       if (invoiceMode === "SALE") {
         const totalAvailableStrips = getTotalAvailableStrips(product);
         const neededStrips = unit === "pack" ? product.stripsPerPack : 1;
+        const alreadyInCartStrips = getCartStripsForProduct(cart, product.id);
 
-        if (totalAvailableStrips < neededStrips) {
+        if (alreadyInCartStrips + neededStrips > totalAvailableStrips) {
           SoundFeedbackService.playWarningBuzzer();
           set({
             notification: {
@@ -193,7 +246,6 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
           return;
         }
 
-        // فحص الصلاحية المنتهية وإطلاق نغمة التحذير (Buzzer)
         const expiryStatus = inspectProductExpiry(product);
         if (expiryStatus.allExpired && expiryStatus.earliestExpiredBatch) {
           SoundFeedbackService.playWarningBuzzer();
@@ -210,7 +262,6 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
           expiredWarningBatch = expiryStatus.earliestExpiredBatch;
         }
 
-        // إذا كان الدواء مراقباً، يجب فتح نافذة توثيق الوصفة الطبية إجبارياً
         if (product.isControlled) {
           set({ pendingControlledItem: { product, unit } });
           return;
@@ -235,11 +286,19 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
 
     updateCartQty: (cartKey, delta) => {
       const state = get();
-      const { updatedCart, stockExceeded } = applyCartQtyDelta(
+      const returnLimits = getActiveReturnLimitsMap();
+      const {
+        updatedCart,
+        stockExceeded,
+        returnLimitExceeded,
+        exceededProduct,
+        maxReturnStrips,
+      } = applyCartQtyDelta(
         state.cart,
         cartKey,
         delta,
         state.invoiceMode,
+        returnLimits,
       );
 
       if (stockExceeded) {
@@ -248,6 +307,17 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
           notification: {
             type: "warning",
             message: "تم الوصول للحد الأقصى من الرصيد المتاح لهذا الصنف.",
+          },
+        });
+        return;
+      }
+
+      if (returnLimitExceeded && exceededProduct) {
+        SoundFeedbackService.playWarningBuzzer();
+        set({
+          notification: {
+            type: "warning",
+            message: `لا يمكن تجاوز الكمية المتبقية لإرجاع (${exceededProduct.name}) — الحد الأقصى: ${formatStripsLabel(maxReturnStrips ?? 0, exceededProduct.stripsPerPack)}.`,
           },
         });
         return;
@@ -262,10 +332,12 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
 
     toggleCartItemUnit: (cartKey) => {
       const state = get();
+      const returnLimits = getActiveReturnLimitsMap();
       const result = applyCartUnitToggle(
         state.cart,
         cartKey,
         state.invoiceMode,
+        returnLimits,
       );
 
       if (result.status === "NOT_FOUND") return;
@@ -289,6 +361,17 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
             message: `الرصيد المتاح (${result.product.stockPacks} علبة و ${result.product.stockLooseStrips} شريط) لا يكفي للتحويل إلى (${
               result.nextUnit === "pack" ? "علبة" : "شريط"
             }).`,
+          },
+        });
+        return;
+      }
+
+      if (result.status === "RETURN_LIMIT_EXCEEDED") {
+        SoundFeedbackService.playWarningBuzzer();
+        set({
+          notification: {
+            type: "warning",
+            message: `التحويل يتجاوز المتبقي القابل للإرجاع من (${result.product.name}) — الحد الأقصى: ${formatStripsLabel(result.maxReturnStrips, result.product.stripsPerPack)}.`,
           },
         });
         return;
@@ -344,7 +427,6 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
 
       if (parsed.kind === "EMPTY") return false;
 
-      // إذا كان الباركود الممسوح يعود لفاتورة سابقة (INV-)، يتم تمريره لدالة الاسترداد المحمية بصلاحية المرتجع
       if (parsed.kind === "INVOICE") {
         return get().loadInvoiceForReturn(parsed.code);
       }
@@ -370,7 +452,6 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
         get().cart !== prevCart || get().pendingControlledItem !== prevPending;
       const notificationChanged = get().notification !== prevNotification;
 
-      // لا نُغطّي رسائل الخطأ أو تحذيرات الصلاحية الصادرة من requestAddToCart
       if (accepted && !notificationChanged) {
         set({
           notification: {
@@ -385,7 +466,6 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
     },
 
     loadInvoiceForReturn: (invoiceQuery) => {
-      // التحقق من صلاحية المرتجع قبل السماح باسترداد أي فاتورة بالرقم أو الباركود
       if (!get().currentUser?.permissions.canProcessReturn) {
         SoundFeedbackService.playWarningBuzzer();
         set({
@@ -400,10 +480,8 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
 
       if (!invoiceQuery.trim()) return false;
 
-      const targetInvoice = findSaleInvoiceByQuery(
-        get().invoices,
-        invoiceQuery,
-      );
+      const allInvoices = get().invoices;
+      const targetInvoice = findSaleInvoiceByQuery(allInvoices, invoiceQuery);
 
       if (!targetInvoice) {
         SoundFeedbackService.playWarningBuzzer();
@@ -416,10 +494,22 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
         return false;
       }
 
-      const restoredItems = buildRestoredReturnItems(
+      const { summary, items: restoredItems } = buildRestoredReturnItems(
         targetInvoice,
         get().products,
+        allInvoices,
       );
+
+      if (summary.status === "FULL" || restoredItems.length === 0) {
+        SoundFeedbackService.playWarningBuzzer();
+        set({
+          notification: {
+            type: "error",
+            message: `تم إرجاع كامل أصناف الفاتورة (${targetInvoice.id}) مسبقاً ولا يمكن تكرار المرتجع.`,
+          },
+        });
+        return false;
+      }
 
       set({
         invoiceMode: "RETURN",
@@ -431,7 +521,10 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
         interactionAlerts: [],
         notification: {
           type: "warning",
-          message: `تم استرداد الفاتورة (${targetInvoice.id}) للعميل (${targetInvoice.customerName}) بكامل أسعارها لإجراء المرتجع.`,
+          message:
+            summary.status === "PARTIAL"
+              ? `تم استرداد الكميات المتبقية فقط من الفاتورة (${targetInvoice.id}) للعميل (${targetInvoice.customerName}) بعد استبعاد ما أُرجع سابقاً.`
+              : `تم استرداد الفاتورة (${targetInvoice.id}) للعميل (${targetInvoice.customerName}) بكامل أسعارها لإجراء المرتجع.`,
         },
       });
       SoundFeedbackService.playPackAdd();
@@ -447,7 +540,6 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
         return;
       }
 
-      // الحفاظ على ترتيب التبويبات المرقّمة (زبون 1، زبون 2...) بإضافة التبويب الجديد في النهاية
       const nextTabNumber = heldInvoices.length + 1;
       const newHeldInvoice = buildHeldInvoiceEntry(
         cart,
@@ -506,6 +598,7 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
         discountPercent,
         customerName,
         invoiceMode,
+        returnSourceInvoiceId,
         paymentMode,
         clearCart,
         loadInitialData,
@@ -513,7 +606,6 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
         shifts,
       } = get();
 
-      // قفل محاسبي: منع إتمام أي فاتورة بيع أو مرتجع والوردية مغلقة
       const openShift = shifts.find((s) => s.status === "OPEN");
       if (!openShift) {
         SoundFeedbackService.playWarningBuzzer();
@@ -527,7 +619,6 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
         return null;
       }
 
-      // طبقة حماية أخيرة: منع إتمام المرتجع إذا تم تبديل المستخدم لحساب لا يملك الصلاحية قبل الضغط على F1
       if (
         invoiceMode === "RETURN" &&
         !currentUser?.permissions.canProcessReturn
@@ -571,6 +662,10 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
             shiftId: openShift.id,
             performedByUserId: currentUser?.id,
             performedByName: currentUser?.name,
+            returnSourceInvoiceId:
+              invoiceMode === "RETURN"
+                ? returnSourceInvoiceId || undefined
+                : undefined,
           },
         );
 

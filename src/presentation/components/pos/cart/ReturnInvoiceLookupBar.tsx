@@ -1,5 +1,10 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { InvoiceEntity } from "../../../../domain/entities/Invoice";
+import { usePosStore } from "../../../../application/store/usePosStore";
+import {
+  InvoiceReturnSummary,
+  computeInvoiceReturnSummary,
+} from "../../../../domain/utils/returnTracker";
 import { FileSearch, SearchCheck } from "lucide-react";
 
 interface Props {
@@ -17,6 +22,20 @@ export const ReturnInvoiceLookupBar: React.FC<Props> = ({
   onLoadInvoiceForReturn,
 }) => {
   const [lookupId, setLookupId] = useState("");
+  const allInvoices = usePosStore((s) => s.invoices);
+
+  const visibleRecentSales = useMemo(
+    () => recentSaleInvoices.slice(0, 6),
+    [recentSaleInvoices],
+  );
+
+  const returnSummaryMap = useMemo(() => {
+    const map = new Map<string, InvoiceReturnSummary>();
+    visibleRecentSales.forEach((inv) => {
+      map.set(inv.id, computeInvoiceReturnSummary(inv, allInvoices));
+    });
+    return map;
+  }, [visibleRecentSales, allInvoices]);
 
   const handleInvoiceLookup = (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,21 +73,42 @@ export const ReturnInvoiceLookupBar: React.FC<Props> = ({
         </button>
       </form>
 
-      {recentSaleInvoices.length > 0 && (
+      {visibleRecentSales.length > 0 && (
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
           <span className="text-[10px] text-amber-300/80 shrink-0">
             آخر الفواتير:
           </span>
-          {recentSaleInvoices.slice(0, 6).map((inv) => (
-            <button
-              key={inv.id}
-              type="button"
-              onClick={() => onLoadInvoiceForReturn(inv.id)}
-              className="text-[10px] font-mono bg-slate-900 hover:bg-amber-900/50 border border-slate-700 text-slate-200 px-2 py-0.5 rounded shrink-0 transition"
-            >
-              {inv.id} ({inv.totalAmount.toFixed(0)})
-            </button>
-          ))}
+          {visibleRecentSales.map((inv) => {
+            const status = returnSummaryMap.get(inv.id)?.status ?? "NONE";
+            const isFull = status === "FULL";
+            const isPartial = status === "PARTIAL";
+
+            return (
+              <button
+                key={inv.id}
+                type="button"
+                disabled={isFull}
+                onClick={() => onLoadInvoiceForReturn(inv.id)}
+                title={
+                  isFull
+                    ? "تم إرجاع كامل أصناف هذه الفاتورة مسبقاً"
+                    : isPartial
+                      ? "مُرجَعة جزئياً — سيتم جلب الكميات المتبقية فقط"
+                      : `استرداد الفاتورة ${inv.id}`
+                }
+                className={`text-[10px] font-mono border px-2 py-0.5 rounded shrink-0 transition ${
+                  isFull
+                    ? "bg-slate-950/60 border-slate-800 text-slate-500 line-through cursor-not-allowed"
+                    : isPartial
+                      ? "bg-amber-950/60 hover:bg-amber-900/70 border-amber-700/80 text-amber-200"
+                      : "bg-slate-900 hover:bg-amber-900/50 border-slate-700 text-slate-200"
+                }`}
+              >
+                {inv.id} ({inv.totalAmount.toFixed(0)})
+                {isFull ? " • مُرجَعة" : isPartial ? " • جزئي" : ""}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>

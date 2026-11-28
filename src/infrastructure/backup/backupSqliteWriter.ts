@@ -79,13 +79,14 @@ export async function writeSnapshotToDesktopSQLite(
       }
     }
 
-    // 2. فواتير المبيعات والمرتجعات
+    // 2. فواتير المبيعات والمرتجعات (مع أعمدة التوثيق الرقابي وربط المرتجع بالأصل)
     for (const inv of payload.invoices) {
       await sqliteRaw.execute(
         `INSERT OR REPLACE INTO invoices (
           id, type, payment_mode, customer_name, subtotal, discount_percent,
-          total_amount, total_cost_amount, net_profit, items_json, created_at, branch_id
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12);`,
+          total_amount, total_cost_amount, net_profit, items_json, created_at,
+          shift_id, performed_by_user_id, performed_by_name, return_source_invoice_id, branch_id
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16);`,
         [
           inv.id,
           inv.type,
@@ -98,6 +99,10 @@ export async function writeSnapshotToDesktopSQLite(
           inv.netProfit ?? 0,
           JSON.stringify(inv.items),
           inv.createdAt,
+          inv.shiftId || null,
+          inv.performedByUserId || null,
+          inv.performedByName || null,
+          inv.returnSourceInvoiceId || null,
           inv.branchId || CURRENT_BRANCH_ID,
         ],
       );
@@ -153,12 +158,13 @@ export async function writeSnapshotToDesktopSQLite(
       );
     }
 
-    // 5. المصاريف النثرية وخسائر الجرد
+    // 5. المصاريف النثرية وخسائر الجرد (مع أعمدة المنفّذ)
     for (const exp of payload.expenses) {
       await sqliteRaw.execute(
         `INSERT OR REPLACE INTO cash_expenses (
-          id, title, category, amount, notes, shift_id, created_at, branch_id
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8);`,
+          id, title, category, amount, notes, shift_id,
+          performed_by_user_id, performed_by_name, created_at, branch_id
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);`,
         [
           exp.id,
           exp.title,
@@ -166,28 +172,37 @@ export async function writeSnapshotToDesktopSQLite(
           exp.amount,
           exp.notes || null,
           exp.shiftId,
+          exp.performedByUserId || null,
+          exp.performedByName || null,
           exp.createdAt,
           exp.branchId || CURRENT_BRANCH_ID,
         ],
       );
     }
 
-    // 6. الورديات والصندوق
+    // 6. الورديات والصندوق (مع أعمدة فاتح ومُغلق الوردية)
     for (const s of payload.shifts) {
       await sqliteRaw.execute(
         `INSERT OR REPLACE INTO shifts (
-          id, pharmacist_name, opened_at, closed_at, status,
+          id, pharmacist_name, opened_by_user_id, opened_at, closed_at,
+          closed_by_user_id, closed_by_name, status,
           opening_balance, cash_sales_total, credit_sales_total,
           returns_total, credit_returns_total, debt_collections_total,
           supplier_payments_total, cash_purchases_total, petty_cash_total,
           expected_drawer_cash, actual_drawer_cash, variance,
           safe_drop_amount, next_shift_float, branch_id
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20);`,
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+          $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23
+        );`,
         [
           s.id,
           s.pharmacistName,
+          s.openedByUserId || null,
           s.openedAt,
           s.closedAt || null,
+          s.closedByUserId || null,
+          s.closedByName || null,
           s.status,
           s.openingBalance,
           s.cashSalesTotal,
@@ -208,18 +223,22 @@ export async function writeSnapshotToDesktopSQLite(
       );
     }
 
-    // 7. سندات القبض والصرف (دفتر الديون)
+    // 7. سندات القبض والصرف (مع أعمدة الوردية والمنفّذ)
     for (const pay of payload.ledgerPayments) {
       await sqliteRaw.execute(
         `INSERT OR REPLACE INTO ledger_payments (
-          id, party_type, party_name, amount, notes, created_at, branch_id
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7);`,
+          id, party_type, party_name, amount, notes, shift_id,
+          performed_by_user_id, performed_by_name, created_at, branch_id
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);`,
         [
           pay.id,
           pay.partyType,
           pay.partyName,
           pay.amount,
           pay.notes || null,
+          pay.shiftId || null,
+          pay.performedByUserId || null,
+          pay.performedByName || null,
           pay.createdAt,
           pay.branchId || CURRENT_BRANCH_ID,
         ],

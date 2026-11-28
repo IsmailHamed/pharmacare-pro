@@ -57,6 +57,9 @@ export const mapInvoiceRow = (r: Record<string, unknown>): InvoiceEntity => ({
   performedByName: r.performed_by_name
     ? String(r.performed_by_name)
     : undefined,
+  returnSourceInvoiceId: r.return_source_invoice_id
+    ? String(r.return_source_invoice_id)
+    : undefined,
   branchId: String(r.branch_id),
 });
 
