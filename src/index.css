@@ -2,6 +2,9 @@
  * شريط تمرير عصري وشفاف (Floating Pill Scrollbar)
  * متوافق مع Tauri WebView2 / Chromium مع بديل نظيف لـ Firefox
  * ========================================================= */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
 
 ::-webkit-scrollbar {
   width: 8px;
