@@ -131,7 +131,7 @@ describe("CompleteCheckoutUseCase — إتمام البيع والمرتجعات
         },
       ],
       0,
-      "سالم علي",
+      "سالم  علي",
     );
 
     expect(invoiceRepo.saveControlledDrugLog).toHaveBeenCalledTimes(1);
