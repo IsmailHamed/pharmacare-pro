@@ -1,4 +1,10 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { POSView } from "./presentation/views/POSView";
 import {
   PurchasesView,
@@ -22,11 +28,13 @@ import {
   ClinicalThemeService,
 } from "./infrastructure/config/ClinicalThemeService";
 import { SoundFeedbackService } from "./infrastructure/audio/SoundFeedbackService";
-import { X } from "lucide-react";
+import { ChevronDown, ChevronUp, X } from "lucide-react";
 import {
   usePosStore,
   selectPendingSyncCount,
 } from "./application/store/usePosStore";
+
+const TOPBAR_AUTOHIDE_KEY = "PHARMACARE_TOPBAR_AUTOHIDE";
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTabId>("pos");
@@ -43,6 +51,19 @@ export default function App() {
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() =>
     SoundFeedbackService.isEnabled(),
   );
+
+  // حالة الإخفاء التلقائي للشريطين العلوي والسفلي (وضع التركيز)
+  const [isBarsAutoHide, setIsBarsAutoHide] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(TOPBAR_AUTOHIDE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [isTopBarRevealed, setIsTopBarRevealed] = useState(false);
+  const [isBottomBarRevealed, setIsBottomBarRevealed] = useState(false);
+  const topHideTimerRef = useRef<number | null>(null);
+  const bottomHideTimerRef = useRef<number | null>(null);
 
   const [isOffline, setIsOffline] = useState<boolean>(() =>
     typeof navigator !== "undefined" ? !navigator.onLine : false,
@@ -74,6 +95,79 @@ export default function App() {
     () => expenses.filter((e) => e.shiftId === "INVENTORY-LOSS").length,
     [expenses],
   );
+
+  const clearTopHideTimer = () => {
+    if (topHideTimerRef.current !== null) {
+      window.clearTimeout(topHideTimerRef.current);
+      topHideTimerRef.current = null;
+    }
+  };
+
+  const clearBottomHideTimer = () => {
+    if (bottomHideTimerRef.current !== null) {
+      window.clearTimeout(bottomHideTimerRef.current);
+      bottomHideTimerRef.current = null;
+    }
+  };
+
+  const handleToggleBarsAutoHide = useCallback(() => {
+    clearTopHideTimer();
+    clearBottomHideTimer();
+    setIsBarsAutoHide((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(TOPBAR_AUTOHIDE_KEY, next ? "1" : "0");
+      } catch {
+        // تجاهل في حال تقييد التخزين
+      }
+      setIsTopBarRevealed(false);
+      setIsBottomBarRevealed(false);
+      return next;
+    });
+  }, []);
+
+  const handleRevealTopBar = () => {
+    clearTopHideTimer();
+    setIsTopBarRevealed(true);
+  };
+
+  const handleScheduleHideTopBar = () => {
+    clearTopHideTimer();
+    topHideTimerRef.current = window.setTimeout(() => {
+      setIsTopBarRevealed(false);
+    }, 240);
+  };
+
+  const handleRevealBottomBar = () => {
+    clearBottomHideTimer();
+    setIsBottomBarRevealed(true);
+  };
+
+  const handleScheduleHideBottomBar = () => {
+    clearBottomHideTimer();
+    bottomHideTimerRef.current = window.setTimeout(() => {
+      setIsBottomBarRevealed(false);
+    }, 240);
+  };
+
+  useEffect(() => {
+    return () => {
+      clearTopHideTimer();
+      clearBottomHideTimer();
+    };
+  }, []);
+
+  // اختصار Alt + M لتبديل وضع الإخفاء التلقائي للشريطين العلوي والسفلي
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && (e.key === "m" || e.key === "M" || e.code === "KeyM")) {
+        e.preventDefault();
+        handleToggleBarsAutoHide();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [handleToggleBarsAutoHide]);
 
   useEffect(() => {
     setClinicalMode(ClinicalThemeService.init());
@@ -128,26 +222,82 @@ export default function App() {
     });
   };
 
+  const topNavElement = (
+    <TopNavBar
+      activeTab={activeTab}
+      onSelectTab={(tab) => {
+        setActiveTab(tab);
+        if (isBarsAutoHide) setIsTopBarRevealed(false);
+      }}
+      currentUser={currentUser}
+      onOpenUserModal={() => setShowUserModal(true)}
+      purchasesSubTab={purchasesSubTab}
+      onSelectPurchasesSubTab={setPurchasesSubTab}
+      onTriggerOpenSuppliersModal={() =>
+        setOpenSuppliersSignal((prev) => prev + 1)
+      }
+      inventorySubTab={inventorySubTab}
+      onSelectInventorySubTab={setInventorySubTab}
+      shortageCount={shortageCount}
+      purchaseInvoicesCount={purchaseInvoices.length}
+      activeSuppliersCount={activeSuppliersCount}
+      productsCount={products.length}
+      inventoryLossCount={inventoryLossCount}
+      isAutoHide={isBarsAutoHide}
+      onToggleAutoHide={handleToggleBarsAutoHide}
+    />
+  );
+
+  const statusBarElement = (
+    <StatusBar
+      isOffline={isOffline}
+      pendingSyncCount={pendingSyncCount}
+      onSyncNow={() => void syncPendingBatchToCloud()}
+      printerName={settings.thermalPrinterName}
+      pharmacyName={settings.pharmacyName}
+      clinicalMode={clinicalMode}
+      onToggleClinicalMode={handleToggleClinicalMode}
+      onOpenSettings={() => {
+        setActiveTab("settings");
+        if (isBarsAutoHide) setIsBottomBarRevealed(false);
+      }}
+      soundEnabled={soundEnabled}
+      onToggleSound={handleToggleSound}
+    />
+  );
+
   return (
-    <div className="flex flex-col h-screen bg-slate-950 text-slate-100 select-none overflow-hidden">
-      <TopNavBar
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        currentUser={currentUser}
-        onOpenUserModal={() => setShowUserModal(true)}
-        purchasesSubTab={purchasesSubTab}
-        onSelectPurchasesSubTab={setPurchasesSubTab}
-        onTriggerOpenSuppliersModal={() =>
-          setOpenSuppliersSignal((prev) => prev + 1)
-        }
-        inventorySubTab={inventorySubTab}
-        onSelectInventorySubTab={setInventorySubTab}
-        shortageCount={shortageCount}
-        purchaseInvoicesCount={purchaseInvoices.length}
-        activeSuppliersCount={activeSuppliersCount}
-        productsCount={products.length}
-        inventoryLossCount={inventoryLossCount}
-      />
+    <div className="flex flex-col h-screen bg-slate-950 text-slate-100 select-none overflow-hidden relative">
+      {/* الوضع القياسي: الشريط العلوي ثابت بحجمه الكامل */}
+      {!isBarsAutoHide && topNavElement}
+
+      {/* وضع التركيز (Auto-Hide): منطقة استشعار أعلى الشاشة + شريط علوي عائم */}
+      {isBarsAutoHide && (
+        <>
+          <div
+            onMouseEnter={handleRevealTopBar}
+            onClick={handleRevealTopBar}
+            title="مرّر المؤشر أو اضغط لإظهار القائمة العلوية (Alt+M للتثبيت)"
+            className="fixed top-0 inset-x-0 h-2.5 z-40 flex justify-center cursor-pointer group"
+          >
+            <div className="px-3 h-3.5 bg-slate-800/90 group-hover:bg-amber-600 border-x border-b border-slate-700 group-hover:border-amber-500 rounded-b-lg flex items-center justify-center shadow transition">
+              <ChevronDown className="w-3 h-3 text-slate-300 group-hover:text-white" />
+            </div>
+          </div>
+
+          <div
+            onMouseEnter={handleRevealTopBar}
+            onMouseLeave={handleScheduleHideTopBar}
+            className={`fixed top-0 inset-x-0 z-50 transition-transform duration-200 ease-out ${
+              isTopBarRevealed
+                ? "translate-y-0"
+                : "-translate-y-full pointer-events-none"
+            }`}
+          >
+            {topNavElement}
+          </div>
+        </>
+      )}
 
       {notification && (
         <div
@@ -188,18 +338,36 @@ export default function App() {
         {activeTab === "settings" && <SettingsView />}
       </main>
 
-      <StatusBar
-        isOffline={isOffline}
-        pendingSyncCount={pendingSyncCount}
-        onSyncNow={() => void syncPendingBatchToCloud()}
-        printerName={settings.thermalPrinterName}
-        pharmacyName={settings.pharmacyName}
-        clinicalMode={clinicalMode}
-        onToggleClinicalMode={handleToggleClinicalMode}
-        onOpenSettings={() => setActiveTab("settings")}
-        soundEnabled={soundEnabled}
-        onToggleSound={handleToggleSound}
-      />
+      {/* الوضع القياسي: الشريط السفلي ثابت بحجمه الكامل */}
+      {!isBarsAutoHide && statusBarElement}
+
+      {/* وضع التركيز (Auto-Hide): منطقة استشعار أسفل الشاشة + شريط سفلي عائم */}
+      {isBarsAutoHide && (
+        <>
+          <div
+            onMouseEnter={handleRevealBottomBar}
+            onClick={handleRevealBottomBar}
+            title="مرّر المؤشر أو اضغط لإظهار الشريط السفلي (Alt+M للتثبيت)"
+            className="fixed bottom-0 inset-x-0 h-2.5 z-40 flex justify-center items-end cursor-pointer group"
+          >
+            <div className="px-3 h-3.5 bg-slate-800/90 group-hover:bg-amber-600 border-x border-t border-slate-700 group-hover:border-amber-500 rounded-t-lg flex items-center justify-center shadow transition">
+              <ChevronUp className="w-3 h-3 text-slate-300 group-hover:text-white" />
+            </div>
+          </div>
+
+          <div
+            onMouseEnter={handleRevealBottomBar}
+            onMouseLeave={handleScheduleHideBottomBar}
+            className={`fixed bottom-0 inset-x-0 z-50 transition-transform duration-200 ease-out shadow-[0_-8px_24px_rgba(0,0,0,0.45)] ${
+              isBottomBarRevealed
+                ? "translate-y-0"
+                : "translate-y-full pointer-events-none"
+            }`}
+          >
+            {statusBarElement}
+          </div>
+        </>
+      )}
 
       {showUserModal && (
         <UserSwitchModal onClose={() => setShowUserModal(false)} />
