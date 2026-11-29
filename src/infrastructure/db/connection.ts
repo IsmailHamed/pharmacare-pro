@@ -67,11 +67,6 @@ const bootstrapSQLiteTables = async (db: Database) => {
       performed_by_user_id TEXT,
       performed_by_name TEXT,
       return_source_invoice_id TEXT,
-<<<<<<< HEAD
-=======
-      cash_paid_amount REAL,
-      credit_amount REAL,
->>>>>>> 2cecc20 (feat: finalize offline  desktop build, fix SQLite/print, and add checkout tests)
       branch_id TEXT DEFAULT 'MAIN_BRANCH' NOT NULL
     );
   `);
