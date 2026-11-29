@@ -33,7 +33,7 @@ const makeProduct = (overrides: Partial<ProductEntity> = {}): ProductEntity => (
   ...overrides,
 });
 
-describe("CompleteCheckoutUseCase — إتمام البيع والمرتجعات والدفع المختلط", () => {
+describe("CompleteCheckoutUseCase —  إتمام البيع والمرتجعات والدفع المختلط", () => {
   let productRepo: IProductRepository;
   let invoiceRepo: IInvoiceRepository;
   let batchRepo: IBatchRepository;
