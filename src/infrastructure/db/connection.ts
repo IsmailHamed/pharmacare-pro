@@ -57,6 +57,8 @@ const bootstrapSQLiteTables = async (db: Database) => {
       subtotal REAL NOT NULL,
       discount_percent REAL DEFAULT 0 NOT NULL,
       total_amount REAL NOT NULL,
+      cash_paid_amount REAL,
+      credit_amount REAL,
       total_cost_amount REAL DEFAULT 0 NOT NULL,
       net_profit REAL DEFAULT 0 NOT NULL,
       items_json TEXT NOT NULL,
@@ -65,10 +67,6 @@ const bootstrapSQLiteTables = async (db: Database) => {
       performed_by_user_id TEXT,
       performed_by_name TEXT,
       return_source_invoice_id TEXT,
-      total_amount REAL NOT NULL,
-      cash_paid_amount REAL,
-      credit_amount REAL,
-      total_cost_amount REAL DEFAULT 0 NOT NULL,
       branch_id TEXT DEFAULT 'MAIN_BRANCH' NOT NULL
     );
   `);
@@ -233,6 +231,7 @@ const bootstrapSQLiteTables = async (db: Database) => {
       branch_id TEXT DEFAULT 'MAIN_BRANCH' NOT NULL
     );
   `);
+
   // جدول أوامر الشراء (Purchase Orders) لتتبع الطلبيات من المسودة حتى الاستلام الجزئي والكلي
   await db.execute(`
     CREATE TABLE IF NOT EXISTS purchase_orders (
@@ -259,6 +258,36 @@ const bootstrapSQLiteTables = async (db: Database) => {
       branch_id TEXT DEFAULT 'MAIN_BRANCH' NOT NULL
     );
   `);
+
+  // جدول جلسات الجرد الفعلي المنظّم (Cycle Stocktake Sessions)
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS stocktake_sessions (
+      id TEXT PRIMARY KEY NOT NULL,
+      title TEXT NOT NULL,
+      scope_type TEXT NOT NULL,
+      scope_category TEXT,
+      status TEXT NOT NULL,
+      items_json TEXT NOT NULL,
+      total_items_count INTEGER NOT NULL DEFAULT 0,
+      counted_items_count INTEGER NOT NULL DEFAULT 0,
+      discrepancy_items_count INTEGER NOT NULL DEFAULT 0,
+      total_shortage_value REAL NOT NULL DEFAULT 0,
+      total_surplus_value REAL NOT NULL DEFAULT 0,
+      net_variance_value REAL NOT NULL DEFAULT 0,
+      record_loss_in_finance INTEGER NOT NULL DEFAULT 1,
+      notes TEXT,
+      created_by_user_id TEXT,
+      created_by_name TEXT,
+      completed_by_user_id TEXT,
+      completed_by_name TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      completed_at TEXT,
+      cancelled_at TEXT,
+      branch_id TEXT DEFAULT 'MAIN_BRANCH' NOT NULL
+    );
+  `);
+
   // ترقية آمنة للأعمدة المضافة إذا كانت قاعدة البيانات منشأة من إصدار أقدم
   const safeAlterStatements = [
     // أعمدة ربط الوردية وتوثيق المنفّذ في جدول الفواتير (invoices)
@@ -357,6 +386,14 @@ const bootstrapSQLiteTables = async (db: Database) => {
   );
   await db.execute(
     "CREATE INDEX IF NOT EXISTS idx_purchase_returns_created_at ON purchase_returns(created_at);",
+  );
+
+  // فهارس لتسريع استعلام جلسات الجرد الفعلي حسب الحالة والتاريخ
+  await db.execute(
+    "CREATE INDEX IF NOT EXISTS idx_stocktake_sessions_status ON stocktake_sessions(status);",
+  );
+  await db.execute(
+    "CREATE INDEX IF NOT EXISTS idx_stocktake_sessions_created_at ON stocktake_sessions(created_at);",
   );
 };
 

@@ -10,6 +10,7 @@ import {
   userRepo,
   supplierRepo,
   purchaseOrderRepo,
+  stocktakeRepo,
 } from "../storeTypes";
 import { UserEntity } from "../../../domain/entities/User";
 import { SupplierEntity } from "../../../domain/entities/Supplier";
@@ -28,6 +29,7 @@ export type SystemSyncSlice = Pick<
   | "purchaseInvoices"
   | "purchaseReturns"
   | "purchaseOrders"
+  | "stocktakeSessions"
   | "controlledLogs"
   | "expenses"
   | "shifts"
@@ -61,6 +63,7 @@ export const createSystemSyncSlice: PosSlice<SystemSyncSlice> = (set, get) => ({
   purchaseInvoices: sqliteEngine.getSnapshot().purchaseInvoices,
   purchaseReturns: sqliteEngine.getSnapshot().purchaseReturns || [],
   purchaseOrders: sqliteEngine.getSnapshot().purchaseOrders || [],
+  stocktakeSessions: sqliteEngine.getSnapshot().stocktakeSessions || [],
   controlledLogs: sqliteEngine.getSnapshot().controlledLogs,
   expenses: sqliteEngine.getSnapshot().expenses,
   shifts: sqliteEngine.getSnapshot().shifts,
@@ -80,6 +83,7 @@ export const createSystemSyncSlice: PosSlice<SystemSyncSlice> = (set, get) => ({
       purchaseInvoices,
       purchaseReturns,
       purchaseOrders,
+      stocktakeSessions,
       controlledLogs,
       expenses,
       shifts,
@@ -93,6 +97,7 @@ export const createSystemSyncSlice: PosSlice<SystemSyncSlice> = (set, get) => ({
       invoiceRepo.getAllPurchaseInvoices(),
       invoiceRepo.getAllPurchaseReturns(),
       purchaseOrderRepo.getAllPurchaseOrders(),
+      stocktakeRepo.getAllStocktakeSessions(),
       invoiceRepo.getControlledDrugLogs(),
       invoiceRepo.getAllExpenses(),
       invoiceRepo.getShifts(),
@@ -107,6 +112,7 @@ export const createSystemSyncSlice: PosSlice<SystemSyncSlice> = (set, get) => ({
       purchaseInvoices,
       purchaseReturns,
       purchaseOrders,
+      stocktakeSessions,
       controlledLogs,
       expenses,
       shifts,
@@ -187,6 +193,7 @@ export const createSystemSyncSlice: PosSlice<SystemSyncSlice> = (set, get) => ({
         purchaseInvoices: state.purchaseInvoices,
         purchaseReturns: state.purchaseReturns,
         purchaseOrders: state.purchaseOrders,
+        stocktakeSessions: state.stocktakeSessions,
         controlledLogs: state.controlledLogs,
         expenses: state.expenses,
         shifts: state.shifts,

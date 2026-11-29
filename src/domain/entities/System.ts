@@ -16,7 +16,8 @@ export interface SyncQueueItemEntity {
     | "LEDGER_PAYMENT"
     | "USER"
     | "SUPPLIER"
-    | "PURCHASE_RETURN";
+    | "PURCHASE_RETURN"
+    | "STOCKTAKE";
   operation: "INSERT" | "UPDATE" | "DELETE";
   recordId: string;
   payload: string; // JSON serialized

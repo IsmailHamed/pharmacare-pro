@@ -18,6 +18,8 @@ import {
   SupplierEntity,
   PurchaseReturnEntity,
   PurchaseReturnSettlementMode,
+  StocktakeSessionEntity,
+  StocktakeScopeType,
 } from "../../domain/entities";
 
 import {
@@ -32,6 +34,7 @@ import { SQLiteInvoiceRepository } from "../../infrastructure/persistence/SQLite
 import { SQLiteUserRepository } from "../../infrastructure/persistence/SQLiteUserRepository";
 import { SQLiteSupplierRepository } from "../../infrastructure/persistence/SQLiteSupplierRepository";
 import { SQLitePurchaseOrderRepository } from "../../infrastructure/persistence/SQLitePurchaseOrderRepository";
+import { SQLiteStocktakeRepository } from "../../infrastructure/persistence/SQLiteStocktakeRepository";
 
 export const productRepo = new SQLiteProductRepository();
 export const batchRepo = new SQLiteBatchRepository();
@@ -39,6 +42,7 @@ export const invoiceRepo = new SQLiteInvoiceRepository();
 export const userRepo = new SQLiteUserRepository();
 export const supplierRepo = new SQLiteSupplierRepository();
 export const purchaseOrderRepo = new SQLitePurchaseOrderRepository();
+export const stocktakeRepo = new SQLiteStocktakeRepository();
 
 /**
  * بيانات بند واحد عند إنشاء أمر شراء جديد من دفتر النواقص
@@ -60,6 +64,18 @@ export interface CreatePurchaseOrderInput {
   items: PurchaseOrderLineDraftInput[];
 }
 
+/**
+ * بيانات فتح جلسة جرد فعلي جديدة (Cycle Stocktake)
+ */
+export interface CreateStocktakeSessionInput {
+  title: string;
+  scopeType: StocktakeScopeType;
+  scopeCategory?: string;
+  productIds?: string[];
+  recordLossInFinance?: boolean;
+  notes?: string;
+}
+
 export interface PosState {
   // البيانات المتزامنة مع SQLite المحلي
   products: ProductEntity[];
@@ -67,6 +83,7 @@ export interface PosState {
   purchaseInvoices: PurchaseInvoiceEntity[];
   purchaseReturns: PurchaseReturnEntity[];
   purchaseOrders: PurchaseOrderEntity[];
+  stocktakeSessions: StocktakeSessionEntity[];
   controlledLogs: ControlledDrugLogEntity[];
   expenses: CashExpenseEntity[];
   shifts: ShiftSummaryEntity[];
@@ -193,6 +210,30 @@ export interface PosState {
     notes: string;
     recordLossInFinance: boolean;
   }) => Promise<void>;
+
+  // إجراءات جلسات الجرد الفعلي المنظّم (Cycle Stocktake)
+  loadStocktakeSessions: () => Promise<void>;
+  createStocktakeSession: (
+    input: CreateStocktakeSessionInput,
+  ) => Promise<StocktakeSessionEntity | null>;
+  updateStocktakeItemCount: (params: {
+    sessionId: string;
+    productId: string;
+    countedPacks: number;
+    countedLooseStrips: number;
+    notes?: string;
+  }) => Promise<void>;
+  addProductToStocktakeSession: (
+    sessionId: string,
+    productId: string,
+    initialCountedPacks?: number,
+  ) => Promise<boolean>;
+  completeStocktakeSession: (
+    sessionId: string,
+    options?: { recordLossInFinance?: boolean; notes?: string },
+  ) => Promise<StocktakeSessionEntity | null>;
+  cancelStocktakeSession: (sessionId: string) => Promise<void>;
+  deleteStocktakeSession: (sessionId: string) => Promise<void>;
 
   // إجراءات الصندوق والوردية (Cash Drawer & Shift)
   addCashExpense: (

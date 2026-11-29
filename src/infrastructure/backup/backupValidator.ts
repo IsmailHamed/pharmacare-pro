@@ -10,6 +10,9 @@ import {
   PurchaseReturnEntity,
   PurchaseReturnSettlementMode,
   ShiftSummaryEntity,
+  StocktakeScopeType,
+  StocktakeSessionEntity,
+  StocktakeSessionStatus,
   SupplierEntity,
   SyncQueueItemEntity,
 } from "../../domain/entities";
@@ -37,6 +40,7 @@ export interface BackupSnapshotData {
   suppliers?: SupplierEntity[];
   purchaseOrders?: PurchaseOrderEntity[];
   purchaseReturns?: PurchaseReturnEntity[];
+  stocktakeSessions?: StocktakeSessionEntity[];
 }
 
 export interface FullBackupPayload {
@@ -58,6 +62,7 @@ export interface NormalizedRestorePayload {
   overwriteSuppliersTable: boolean;
   overwritePurchaseOrdersTable: boolean;
   overwritePurchaseReturnsTable: boolean;
+  overwriteStocktakeSessionsTable: boolean;
 }
 
 /**
@@ -188,6 +193,67 @@ export const normalizeBackupPurchaseReturn = (
 };
 
 /**
+ * تطبيع سجل جلسة جرد فعلي مستعادة من النسخة الاحتياطية لضمان توافق الحقول مع جدول stocktake_sessions
+ */
+export const normalizeBackupStocktakeSession = (
+  raw: StocktakeSessionEntity,
+): StocktakeSessionEntity => {
+  const validStatuses: StocktakeSessionStatus[] = [
+    "IN_PROGRESS",
+    "COMPLETED",
+    "CANCELLED",
+  ];
+  const validScopes: StocktakeScopeType[] = [
+    "ALL",
+    "CATEGORY",
+    "LOW_STOCK",
+    "NEAR_EXPIRY",
+    "CUSTOM",
+  ];
+  const status: StocktakeSessionStatus = validStatuses.includes(raw.status)
+    ? raw.status
+    : "IN_PROGRESS";
+  const scopeType: StocktakeScopeType = validScopes.includes(raw.scopeType)
+    ? raw.scopeType
+    : "ALL";
+  const createdAt = raw.createdAt || new Date().toISOString();
+
+  return {
+    id: String(raw.id),
+    title: String(raw.title || "جلسة جرد").trim(),
+    scopeType,
+    scopeCategory: raw.scopeCategory
+      ? String(raw.scopeCategory).trim() || undefined
+      : undefined,
+    status,
+    items: Array.isArray(raw.items) ? raw.items : [],
+    totalItemsCount: Number(raw.totalItemsCount || 0),
+    countedItemsCount: Number(raw.countedItemsCount || 0),
+    discrepancyItemsCount: Number(raw.discrepancyItemsCount || 0),
+    totalShortageValue: Number(raw.totalShortageValue || 0),
+    totalSurplusValue: Number(raw.totalSurplusValue || 0),
+    netVarianceValue: Number(raw.netVarianceValue || 0),
+    recordLossInFinance: raw.recordLossInFinance !== false,
+    notes: raw.notes ? String(raw.notes).trim() || undefined : undefined,
+    createdByUserId: raw.createdByUserId
+      ? String(raw.createdByUserId)
+      : undefined,
+    createdByName: raw.createdByName ? String(raw.createdByName) : undefined,
+    completedByUserId: raw.completedByUserId
+      ? String(raw.completedByUserId)
+      : undefined,
+    completedByName: raw.completedByName
+      ? String(raw.completedByName)
+      : undefined,
+    createdAt,
+    updatedAt: raw.updatedAt || createdAt,
+    completedAt: raw.completedAt ? String(raw.completedAt) : undefined,
+    cancelledAt: raw.cancelledAt ? String(raw.cancelledAt) : undefined,
+    branchId: raw.branchId || CURRENT_BRANCH_ID,
+  };
+};
+
+/**
  * تحليل ملف النسخة الاحتياطية والتحقق من سلامته وتطبيع كافة الكيانات المستعادة
  */
 export const parseAndValidateBackupJson = (
@@ -225,6 +291,7 @@ export const parseAndValidateBackupJson = (
     suppliers: rawSuppliers,
     purchaseOrders: rawPurchaseOrders,
     purchaseReturns: rawPurchaseReturns,
+    stocktakeSessions: rawStocktakeSessions,
   } = parsed.data;
 
   // معالجة الموظفين مع ضمان وجود مدير نشط واحد على الأقل لتفادي قفل النظام
@@ -278,6 +345,16 @@ export const parseAndValidateBackupJson = (
       .filter((r) => Boolean(r.id && r.supplierName));
   }
 
+  // معالجة جلسات الجرد الفعلي المنظّم
+  const overwriteStocktakeSessionsTable = Array.isArray(rawStocktakeSessions);
+  let normalizedStocktakeSessions: StocktakeSessionEntity[] | undefined;
+
+  if (overwriteStocktakeSessionsTable) {
+    normalizedStocktakeSessions = rawStocktakeSessions
+      .map(normalizeBackupStocktakeSession)
+      .filter((s) => Boolean(s.id && s.title));
+  }
+
   return {
     snapshot: {
       products,
@@ -292,6 +369,7 @@ export const parseAndValidateBackupJson = (
       suppliers: normalizedSuppliers,
       purchaseOrders: normalizedPurchaseOrders,
       purchaseReturns: normalizedPurchaseReturns,
+      stocktakeSessions: normalizedStocktakeSessions,
     },
     settings: parsed.settings,
     exportedAt: parsed.meta?.exportedAt || new Date().toISOString(),
@@ -299,5 +377,6 @@ export const parseAndValidateBackupJson = (
     overwriteSuppliersTable,
     overwritePurchaseOrdersTable,
     overwritePurchaseReturnsTable,
+    overwriteStocktakeSessionsTable,
   };
 };

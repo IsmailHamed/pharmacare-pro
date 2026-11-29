@@ -12,6 +12,7 @@ export async function writeSnapshotToDesktopSQLite(
   overwriteSuppliersTable: boolean,
   overwritePurchaseOrdersTable: boolean,
   overwritePurchaseReturnsTable = false,
+  overwriteStocktakeSessionsTable = false,
 ): Promise<void> {
   if (!isTauriDesktop() || !sqliteRaw) return;
 
@@ -38,6 +39,9 @@ export async function writeSnapshotToDesktopSQLite(
     }
     if (overwritePurchaseReturnsTable) {
       await sqliteRaw.execute("DELETE FROM purchase_returns;");
+    }
+    if (overwriteStocktakeSessionsTable) {
+      await sqliteRaw.execute("DELETE FROM stocktake_sessions;");
     }
     // 1. المنتجات والدفعات (Batches)
     for (const p of payload.products) {
@@ -385,7 +389,55 @@ export async function writeSnapshotToDesktopSQLite(
         }
       }
     }
-
+    // 13. جدول جلسات الجرد الفعلي المنظّم (stocktake_sessions)
+    if (overwriteStocktakeSessionsTable && payload.stocktakeSessions) {
+      for (const st of payload.stocktakeSessions) {
+        await sqliteRaw.execute(
+          `INSERT OR REPLACE INTO stocktake_sessions (
+            id, title, scope_type, scope_category, status, items_json,
+            total_items_count, counted_items_count, discrepancy_items_count,
+            total_shortage_value, total_surplus_value, net_variance_value,
+            record_loss_in_finance, notes,
+            created_by_user_id, created_by_name,
+            completed_by_user_id, completed_by_name,
+            created_at, updated_at, completed_at, cancelled_at, branch_id
+          ) VALUES (
+            $1, $2, $3, $4, $5, $6,
+            $7, $8, $9,
+            $10, $11, $12,
+            $13, $14,
+            $15, $16,
+            $17, $18,
+            $19, $20, $21, $22, $23
+          );`,
+          [
+            st.id,
+            st.title,
+            st.scopeType,
+            st.scopeCategory || null,
+            st.status,
+            JSON.stringify(st.items || []),
+            st.totalItemsCount,
+            st.countedItemsCount,
+            st.discrepancyItemsCount,
+            st.totalShortageValue,
+            st.totalSurplusValue,
+            st.netVarianceValue,
+            st.recordLossInFinance ? 1 : 0,
+            st.notes || null,
+            st.createdByUserId || null,
+            st.createdByName || null,
+            st.completedByUserId || null,
+            st.completedByName || null,
+            st.createdAt,
+            st.updatedAt || st.createdAt,
+            st.completedAt || null,
+            st.cancelledAt || null,
+            st.branchId || CURRENT_BRANCH_ID,
+          ],
+        );
+      }
+    }
     await sqliteRaw.execute("COMMIT;");
   } catch (err) {
     await sqliteRaw.execute("ROLLBACK;");

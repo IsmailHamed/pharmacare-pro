@@ -11,6 +11,7 @@ import {
   UserEntity,
   SupplierEntity,
   PurchaseReturnEntity,
+  StocktakeSessionEntity,
 } from "../../domain/entities";
 import {
   INITIAL_SEED_PRODUCTS,
@@ -38,6 +39,7 @@ export interface LocalDatabaseSnapshot {
   users: UserEntity[];
   suppliers: SupplierEntity[];
   purchaseReturns: PurchaseReturnEntity[];
+  stocktakeSessions: StocktakeSessionEntity[];
 }
 
 const createDefaultDatabase = (): LocalDatabaseSnapshot => {
@@ -54,6 +56,7 @@ const createDefaultDatabase = (): LocalDatabaseSnapshot => {
     controlledLogs: [],
     expenses: [],
     purchaseReturns: [],
+    stocktakeSessions: [],
     shifts: [
       {
         id: "SHIFT-001",
@@ -121,6 +124,9 @@ class LocalSQLiteEngine {
                 : [],
               purchaseReturns: Array.isArray(parsed.purchaseReturns)
                 ? parsed.purchaseReturns
+                : [],
+              stocktakeSessions: Array.isArray(parsed.stocktakeSessions)
+                ? parsed.stocktakeSessions
                 : [],
             };
           }

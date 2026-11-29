@@ -7,9 +7,10 @@ import { StockAdjustmentModal } from "../components/inventory/StockAdjustmentMod
 import { InventoryHeaderActions } from "../components/inventory/InventoryHeaderActions";
 import { InventoryStockTab } from "../components/inventory/InventoryStockTab";
 import { InventoryLossesTab } from "../components/inventory/InventoryLossesTab";
-import { ClipboardCheck, Package } from "lucide-react";
+import { StocktakeSessionsTab } from "../components/inventory/StocktakeSessionsTab";
+import { ClipboardCheck, ClipboardList, Package } from "lucide-react";
 
-export type InventorySubTab = "stock" | "losses";
+export type InventorySubTab = "stock" | "stocktake" | "losses";
 
 interface InventoryViewProps {
   activeSubTab?: InventorySubTab;
@@ -29,6 +30,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     products,
     invoices,
     expenses,
+    stocktakeSessions,
     applyBulkPricing,
     addNewProduct,
     importProductsBatch,
@@ -72,6 +74,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     [expenses],
   );
 
+  // عدد جلسات الجرد المفتوحة حالياً
+  const activeStocktakeCount = useMemo(
+    () => stocktakeSessions.filter((s) => s.status === "IN_PROGRESS").length,
+    [stocktakeSessions],
+  );
+
   const isExternalModalOpen =
     showAddModal || Boolean(barcodeProduct) || Boolean(adjustmentTarget);
 
@@ -88,7 +96,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         onApplyBulkPricing={applyBulkPricing}
       />
 
-      {/* شريط التبويبات الداخلية: المخزون + سجل التوالف (وفق الصلاحيات) */}
+      {/* شريط التبويبات الداخلية: المخزون + جلسات الجرد الفعلي + سجل التوالف (وفق الصلاحيات) */}
       <div className="mb-4 flex items-center gap-2 flex-wrap bg-slate-900 p-1.5 rounded-xl border border-slate-800 w-fit">
         <button
           type="button"
@@ -109,6 +117,32 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             }`}
           >
             {products.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveSubTab("stocktake")}
+          className={`flex items-center gap-2 px-4 py-2 rounded-lg font-bold transition ${
+            activeSubTab === "stocktake"
+              ? "bg-emerald-600 text-white shadow-md"
+              : "text-slate-400 hover:text-white hover:bg-slate-800"
+          }`}
+        >
+          <ClipboardList className="w-4 h-4" />
+          جلسات الجرد الفعلي
+          <span
+            className={`font-mono text-[10px] px-1.5 py-0.5 rounded-full ${
+              activeSubTab === "stocktake"
+                ? "bg-emerald-950/60 text-emerald-100"
+                : activeStocktakeCount > 0
+                  ? "bg-amber-950 text-amber-300 border border-amber-700/70"
+                  : "bg-slate-800 text-slate-300"
+            }`}
+          >
+            {activeStocktakeCount > 0
+              ? `${activeStocktakeCount} نشطة`
+              : stocktakeSessions.length}
           </span>
         </button>
 
@@ -152,7 +186,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         />
       )}
 
-      {/* التبويب الثاني: سجل التوالف والكسور والفروقات الجردية المقيدة مالياً */}
+      {/* التبويب الثاني: جلسات الجرد الفعلي المنظّم (Cycle Stocktake) */}
+      {activeSubTab === "stocktake" && <StocktakeSessionsTab />}
+
+      {/* التبويب الثالث: سجل التوالف والكسور والفروقات الجردية المقيدة مالياً */}
       {canViewCost && activeSubTab === "losses" && (
         <InventoryLossesTab logs={inventoryLossLogs} />
       )}

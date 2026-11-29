@@ -45,7 +45,7 @@ export const batchesTable = sqliteTable("batches", {
 export const invoicesTable = sqliteTable("invoices", {
   id: text("id").primaryKey(), // UUID v4
   type: text("type").notNull(), // SALE | RETURN
-  paymentMode: text("payment_mode").notNull(), // CASH | CREDIT
+  paymentMode: text("payment_mode").notNull(), // CASH | CREDIT | SPLIT
   customerName: text("customer_name").notNull(),
   subtotal: real("subtotal").notNull(),
   discountPercent: real("discount_percent").notNull().default(0),
@@ -74,6 +74,7 @@ export const purchaseInvoicesTable = sqliteTable("purchase_invoices", {
   totalAmount: real("total_amount").notNull(),
   totalBonusValue: real("total_bonus_value").notNull().default(0),
   itemsJson: text("items_json").notNull(),
+  purchaseOrderId: text("purchase_order_id"),
   createdAt: text("created_at").notNull(),
   branchId: text("branch_id").notNull().default("MAIN_BRANCH"),
 });
@@ -134,6 +135,7 @@ export const shiftsTable = sqliteTable("shifts", {
   creditReturnsTotal: real("credit_returns_total").notNull().default(0),
   debtCollectionsTotal: real("debt_collections_total").notNull().default(0),
   supplierPaymentsTotal: real("supplier_payments_total").notNull().default(0),
+  supplierRefundsTotal: real("supplier_refunds_total").notNull().default(0),
   cashPurchasesTotal: real("cash_purchases_total").notNull().default(0),
   pettyCashTotal: real("petty_cash_total").notNull().default(0),
   expectedDrawerCash: real("expected_drawer_cash").notNull().default(0),
@@ -208,5 +210,86 @@ export const suppliersTable = sqliteTable("suppliers", {
   notes: text("notes"),
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
   createdAt: text("created_at").notNull(),
+  branchId: text("branch_id").notNull().default("MAIN_BRANCH"),
+});
+
+// ==========================================
+// 13. جدول أوامر الشراء (Purchase Orders Table)
+// ==========================================
+export const purchaseOrdersTable = sqliteTable("purchase_orders", {
+  id: text("id").primaryKey(),
+  supplierId: text("supplier_id"),
+  supplierName: text("supplier_name").notNull(),
+  supplierPhone: text("supplier_phone"),
+  salesRepName: text("sales_rep_name"),
+  status: text("status").notNull(), // DRAFT | SENT | PARTIAL | RECEIVED | CANCELLED
+  itemsJson: text("items_json").notNull(),
+  totalOrderedPacks: integer("total_ordered_packs").notNull().default(0),
+  totalReceivedPacks: integer("total_received_packs").notNull().default(0),
+  estimatedTotalAmount: real("estimated_total_amount").notNull().default(0),
+  notes: text("notes"),
+  dispatchChannel: text("dispatch_channel"),
+  sentAt: text("sent_at"),
+  completedAt: text("completed_at"),
+  cancelledAt: text("cancelled_at"),
+  linkedPurchaseInvoiceIdsJson: text("linked_purchase_invoice_ids_json")
+    .notNull()
+    .default("[]"),
+  createdByUserId: text("created_by_user_id"),
+  createdByName: text("created_by_name"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+  branchId: text("branch_id").notNull().default("MAIN_BRANCH"),
+});
+
+// ==========================================
+// 14. جدول مرتجعات المشتريات للمستودعات (Purchase Returns Table)
+// ==========================================
+export const purchaseReturnsTable = sqliteTable("purchase_returns", {
+  id: text("id").primaryKey(),
+  supplierId: text("supplier_id"),
+  supplierName: text("supplier_name").notNull(),
+  sourcePurchaseInvoiceId: text("source_purchase_invoice_id"),
+  settlementMode: text("settlement_mode").notNull(), // CREDIT_NOTE | CASH_REFUND
+  totalAmount: real("total_amount").notNull(),
+  itemsJson: text("items_json").notNull(),
+  notes: text("notes"),
+  shiftId: text("shift_id"),
+  performedByUserId: text("performed_by_user_id"),
+  performedByName: text("performed_by_name"),
+  createdAt: text("created_at").notNull(),
+  branchId: text("branch_id").notNull().default("MAIN_BRANCH"),
+});
+
+// ==========================================
+// 15. جدول جلسات الجرد الفعلي المنظّم (Cycle Stocktake Sessions Table)
+// ==========================================
+export const stocktakeSessionsTable = sqliteTable("stocktake_sessions", {
+  id: text("id").primaryKey(),
+  title: text("title").notNull(),
+  scopeType: text("scope_type").notNull(), // ALL | CATEGORY | LOW_STOCK | NEAR_EXPIRY | CUSTOM
+  scopeCategory: text("scope_category"),
+  status: text("status").notNull(), // IN_PROGRESS | COMPLETED | CANCELLED
+  itemsJson: text("items_json").notNull(),
+  totalItemsCount: integer("total_items_count").notNull().default(0),
+  countedItemsCount: integer("counted_items_count").notNull().default(0),
+  discrepancyItemsCount: integer("discrepancy_items_count")
+    .notNull()
+    .default(0),
+  totalShortageValue: real("total_shortage_value").notNull().default(0),
+  totalSurplusValue: real("total_surplus_value").notNull().default(0),
+  netVarianceValue: real("net_variance_value").notNull().default(0),
+  recordLossInFinance: integer("record_loss_in_finance", { mode: "boolean" })
+    .notNull()
+    .default(true),
+  notes: text("notes"),
+  createdByUserId: text("created_by_user_id"),
+  createdByName: text("created_by_name"),
+  completedByUserId: text("completed_by_user_id"),
+  completedByName: text("completed_by_name"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+  completedAt: text("completed_at"),
+  cancelledAt: text("cancelled_at"),
   branchId: text("branch_id").notNull().default("MAIN_BRANCH"),
 });

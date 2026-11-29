@@ -2,6 +2,7 @@ export * from "./Product";
 export * from "./Invoice";
 export * from "./Purchase";
 export * from "./PurchaseReturn";
+export * from "./Stocktake";
 export * from "./Finance";
 export * from "./System";
 export * from "./User";

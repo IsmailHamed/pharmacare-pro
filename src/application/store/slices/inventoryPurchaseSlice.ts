@@ -5,8 +5,14 @@ import {
   PurchaseOrderEntity,
   PurchaseOrderItemEntity,
   PurchaseOrderStatus,
+  StocktakeItemEntity,
+  StocktakeSessionEntity,
+  computeStocktakeItemVariance,
+  summarizeStocktakeItems,
 } from "../../../domain/entities";
 import { AddPurchaseWithBonusUseCase } from "../../use-cases/AddPurchaseWithBonus";
+import { CreatePurchaseReturnUseCase } from "../../use-cases/CreatePurchaseReturnUseCase";
+import { CompleteStocktakeSessionUseCase } from "../../use-cases/CompleteStocktakeSessionUseCase";
 import { CURRENT_BRANCH_ID } from "../../../infrastructure/db/database";
 import {
   PosState,
@@ -15,8 +21,9 @@ import {
   batchRepo,
   invoiceRepo,
   purchaseOrderRepo,
+  stocktakeRepo,
 } from "../storeTypes";
-import { CreatePurchaseReturnUseCase } from "../../use-cases/CreatePurchaseReturnUseCase";
+
 export type InventoryPurchaseSlice = Pick<
   PosState,
   | "pendingOrderForInvoice"
@@ -33,7 +40,66 @@ export type InventoryPurchaseSlice = Pick<
   | "applyBulkPricing"
   | "adjustProductStock"
   | "createPurchaseReturn"
+  | "loadStocktakeSessions"
+  | "createStocktakeSession"
+  | "updateStocktakeItemCount"
+  | "addProductToStocktakeSession"
+  | "completeStocktakeSession"
+  | "cancelStocktakeSession"
+  | "deleteStocktakeSession"
 >;
+
+const buildStocktakeItemFromProduct = (
+  product: ProductEntity,
+  initialCountedPacks?: number,
+): StocktakeItemEntity => {
+  const stripsPerPack = Math.max(1, Math.floor(product.stripsPerPack || 1));
+  const hasInitialCount = initialCountedPacks !== undefined;
+  const countedPacks = hasInitialCount
+    ? Math.max(0, Math.floor(Number(initialCountedPacks) || 0))
+    : null;
+  const countedLooseStrips = hasInitialCount ? 0 : null;
+
+  const { varianceStrips, varianceValue } = computeStocktakeItemVariance({
+    stripsPerPack,
+    weightedCostPrice: product.weightedCostPrice,
+    systemPacks: product.stockPacks,
+    systemLooseStrips: product.stockLooseStrips,
+    countedPacks,
+    countedLooseStrips,
+    isCounted: hasInitialCount,
+  });
+
+  return {
+    id: `stki-${uuidv4().slice(0, 8)}`,
+    productId: product.id,
+    productName: product.name,
+    scientificName: product.scientificName,
+    barcode: product.barcode,
+    category: product.category || "عام",
+    stripsPerPack,
+    weightedCostPrice: Number(product.weightedCostPrice || 0),
+    systemPacks: product.stockPacks,
+    systemLooseStrips: product.stockLooseStrips,
+    countedPacks,
+    countedLooseStrips,
+    varianceStrips,
+    varianceValue,
+    isCounted: hasInitialCount,
+    countedAt: hasInitialCount ? new Date().toISOString() : undefined,
+  };
+};
+
+const isProductNearExpiryWithin90Days = (product: ProductEntity): boolean => {
+  const nowMs = Date.now();
+  const limitMs = 90 * 24 * 60 * 60 * 1000;
+  return (product.batches || []).some((b) => {
+    if (b.qtyPacks <= 0 || !b.expiryDate) return false;
+    const expMs = new Date(b.expiryDate).getTime();
+    if (Number.isNaN(expMs)) return false;
+    return expMs - nowMs <= limitMs;
+  });
+};
 
 export const createInventoryPurchaseSlice: PosSlice<InventoryPurchaseSlice> = (
   set,
@@ -149,6 +215,7 @@ export const createInventoryPurchaseSlice: PosSlice<InventoryPurchaseSlice> = (
 
     return savedPurchase;
   },
+
   createPurchaseReturn: async ({
     supplierId,
     supplierName,
@@ -216,6 +283,7 @@ export const createInventoryPurchaseSlice: PosSlice<InventoryPurchaseSlice> = (
       return null;
     }
   },
+
   loadPurchaseOrders: async () => {
     const [purchaseOrders, syncQueue] = await Promise.all([
       purchaseOrderRepo.getAllPurchaseOrders(),
@@ -679,5 +747,317 @@ export const createInventoryPurchaseSlice: PosSlice<InventoryPurchaseSlice> = (
         message: `تمت تسوية جرد (${product.name}) بنجاح — الرصيد الفعلي الجديد: ${actualPacks} علبة و ${actualLooseStrips} شريط.`,
       },
     });
+  },
+
+  // =========================================================================
+  // إجراءات جلسات الجرد الفعلي المنظّم (Cycle Stocktake)
+  // =========================================================================
+
+  loadStocktakeSessions: async () => {
+    const [stocktakeSessions, syncQueue] = await Promise.all([
+      stocktakeRepo.getAllStocktakeSessions(),
+      invoiceRepo.getSyncQueue(),
+    ]);
+    set({ stocktakeSessions, syncQueue });
+  },
+
+  createStocktakeSession: async (input) => {
+    const { products, currentUser } = get();
+    let selectedProducts: ProductEntity[] = [];
+
+    if (input.scopeType === "ALL") {
+      selectedProducts = [...products];
+    } else if (input.scopeType === "CATEGORY") {
+      const cat = (input.scopeCategory || "").trim();
+      selectedProducts = products.filter((p) => (p.category || "عام") === cat);
+    } else if (input.scopeType === "LOW_STOCK") {
+      selectedProducts = products.filter((p) => p.stockPacks <= p.minLimit);
+    } else if (input.scopeType === "NEAR_EXPIRY") {
+      selectedProducts = products.filter(isProductNearExpiryWithin90Days);
+    } else if (input.scopeType === "CUSTOM") {
+      if (input.productIds && input.productIds.length > 0) {
+        const idSet = new Set(input.productIds);
+        selectedProducts = products.filter((p) => idSet.has(p.id));
+      } else {
+        // يُسمح بفتح جلسة مخصصة فارغة للبدء المباشر بمسح الباركود على الرفوف
+        selectedProducts = [];
+      }
+    }
+
+    if (input.scopeType !== "CUSTOM" && selectedProducts.length === 0) {
+      set({
+        notification: {
+          type: "warning",
+          message: "لا توجد أصناف مطابقة لنطاق الجرد المختار.",
+        },
+      });
+      return null;
+    }
+
+    const items = selectedProducts.map((p) => buildStocktakeItemFromProduct(p));
+    const summary = summarizeStocktakeItems(items);
+    const nowIso = new Date().toISOString();
+    const sessionId = `STK-${Date.now().toString().slice(-6)}`;
+
+    const newSession: StocktakeSessionEntity = {
+      id: sessionId,
+      title: input.title.trim() || `جلسة جرد ${nowIso.slice(0, 10)}`,
+      scopeType: input.scopeType,
+      scopeCategory:
+        input.scopeType === "CATEGORY"
+          ? input.scopeCategory?.trim() || undefined
+          : undefined,
+      status: "IN_PROGRESS",
+      items,
+      ...summary,
+      recordLossInFinance: input.recordLossInFinance ?? true,
+      notes: input.notes?.trim() || undefined,
+      createdByUserId: currentUser?.id,
+      createdByName: currentUser?.name,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      branchId: CURRENT_BRANCH_ID,
+    };
+
+    await stocktakeRepo.upsertStocktakeSession(newSession);
+    await get().loadStocktakeSessions();
+
+    set({
+      notification: {
+        type: "success",
+        message: `تم فتح جلسة الجرد (${newSession.id}) بنجاح (${newSession.totalItemsCount} صنف).`,
+      },
+    });
+
+    return newSession;
+  },
+
+  updateStocktakeItemCount: async ({
+    sessionId,
+    productId,
+    countedPacks,
+    countedLooseStrips,
+    notes,
+  }) => {
+    const existing = get().stocktakeSessions.find((s) => s.id === sessionId);
+    if (!existing || existing.status !== "IN_PROGRESS") return;
+
+    const safePacks = Math.max(0, Math.floor(Number(countedPacks) || 0));
+    const safeStrips = Math.max(0, Math.floor(Number(countedLooseStrips) || 0));
+    const nowIso = new Date().toISOString();
+
+    const idx = existing.items.findIndex((it) => it.productId === productId);
+    let nextItems: StocktakeItemEntity[];
+
+    if (idx >= 0) {
+      const target = existing.items[idx];
+      const { varianceStrips, varianceValue } = computeStocktakeItemVariance({
+        stripsPerPack: target.stripsPerPack,
+        weightedCostPrice: target.weightedCostPrice,
+        systemPacks: target.systemPacks,
+        systemLooseStrips: target.systemLooseStrips,
+        countedPacks: safePacks,
+        countedLooseStrips: safeStrips,
+        isCounted: true,
+      });
+
+      nextItems = existing.items.map((item, i) =>
+        i === idx
+          ? {
+              ...item,
+              countedPacks: safePacks,
+              countedLooseStrips: safeStrips,
+              varianceStrips,
+              varianceValue,
+              isCounted: true,
+              countedAt: nowIso,
+              notes:
+                notes !== undefined ? notes.trim() || undefined : item.notes,
+            }
+          : item,
+      );
+    } else {
+      const product = get().products.find((p) => p.id === productId);
+      if (!product) return;
+
+      const base = buildStocktakeItemFromProduct(product, safePacks);
+      const { varianceStrips, varianceValue } = computeStocktakeItemVariance({
+        stripsPerPack: base.stripsPerPack,
+        weightedCostPrice: base.weightedCostPrice,
+        systemPacks: base.systemPacks,
+        systemLooseStrips: base.systemLooseStrips,
+        countedPacks: safePacks,
+        countedLooseStrips: safeStrips,
+        isCounted: true,
+      });
+
+      nextItems = [
+        {
+          ...base,
+          countedPacks: safePacks,
+          countedLooseStrips: safeStrips,
+          varianceStrips,
+          varianceValue,
+          isCounted: true,
+          countedAt: nowIso,
+          notes: notes?.trim() || undefined,
+        },
+        ...existing.items,
+      ];
+    }
+
+    const summary = summarizeStocktakeItems(nextItems);
+    const updatedSession: StocktakeSessionEntity = {
+      ...existing,
+      items: nextItems,
+      ...summary,
+      updatedAt: nowIso,
+    };
+
+    await stocktakeRepo.upsertStocktakeSession(updatedSession);
+    await get().loadStocktakeSessions();
+  },
+
+  addProductToStocktakeSession: async (
+    sessionId,
+    productId,
+    initialCountedPacks,
+  ) => {
+    const existing = get().stocktakeSessions.find((s) => s.id === sessionId);
+    if (!existing || existing.status !== "IN_PROGRESS") return false;
+
+    if (existing.items.some((it) => it.productId === productId)) {
+      return false;
+    }
+
+    const product = get().products.find((p) => p.id === productId);
+    if (!product) return false;
+
+    const newItem = buildStocktakeItemFromProduct(product, initialCountedPacks);
+    const nextItems = [newItem, ...existing.items];
+    const summary = summarizeStocktakeItems(nextItems);
+
+    const updatedSession: StocktakeSessionEntity = {
+      ...existing,
+      items: nextItems,
+      ...summary,
+      updatedAt: new Date().toISOString(),
+    };
+
+    await stocktakeRepo.upsertStocktakeSession(updatedSession);
+    await get().loadStocktakeSessions();
+    return true;
+  },
+
+  completeStocktakeSession: async (sessionId, options) => {
+    const { currentUser } = get();
+
+    try {
+      const useCase = new CompleteStocktakeSessionUseCase(
+        productRepo,
+        invoiceRepo,
+        stocktakeRepo,
+      );
+
+      const { session, adjustedProductsCount, recordedLossAmount } =
+        await useCase.execute(sessionId, {
+          recordLossInFinance: options?.recordLossInFinance,
+          notes: options?.notes,
+          completedByUserId: currentUser?.id,
+          completedByName: currentUser?.name,
+        });
+
+      await get().loadInitialData();
+
+      set({
+        notification: {
+          type: recordedLossAmount > 0 ? "warning" : "success",
+          message:
+            recordedLossAmount > 0
+              ? `تم اعتماد جلسة الجرد (${session.id}) وتسوية (${adjustedProductsCount}) صنف — وتقييد عجز بقيمة ${recordedLossAmount.toFixed(2)} ر.س في قائمة الدخل.`
+              : `تم اعتماد جلسة الجرد (${session.id}) وتسوية (${adjustedProductsCount}) صنف بنجاح.`,
+        },
+      });
+
+      return session;
+    } catch (err) {
+      set({
+        notification: {
+          type: "error",
+          message:
+            err instanceof Error
+              ? err.message
+              : "تعذر اعتماد جلسة الجرد الفعلي.",
+        },
+      });
+      return null;
+    }
+  },
+
+  cancelStocktakeSession: async (sessionId) => {
+    const existing = get().stocktakeSessions.find((s) => s.id === sessionId);
+    if (!existing) return;
+
+    if (existing.status !== "IN_PROGRESS") {
+      set({
+        notification: {
+          type: "warning",
+          message: "يمكن إلغاء الجلسات المفتوحة (قيد الجرد) فقط.",
+        },
+      });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const updatedSession: StocktakeSessionEntity = {
+      ...existing,
+      status: "CANCELLED",
+      cancelledAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    await stocktakeRepo.upsertStocktakeSession(updatedSession);
+    await get().loadStocktakeSessions();
+
+    set({
+      notification: {
+        type: "info",
+        message: `تم إلغاء جلسة الجرد (${updatedSession.id}) وحفظها في الأرشيف.`,
+      },
+    });
+  },
+
+  deleteStocktakeSession: async (sessionId) => {
+    const existing = get().stocktakeSessions.find((s) => s.id === sessionId);
+    if (!existing) return;
+
+    if (existing.status === "COMPLETED") {
+      set({
+        notification: {
+          type: "warning",
+          message:
+            "لا يمكن حذف جلسة جرد معتمدة ومُرحّلة حفاظاً على سجل التدقيق.",
+        },
+      });
+      return;
+    }
+
+    try {
+      await stocktakeRepo.deleteStocktakeSession(sessionId);
+      await get().loadStocktakeSessions();
+      set({
+        notification: {
+          type: "info",
+          message: `تم حذف جلسة الجرد (${sessionId}).`,
+        },
+      });
+    } catch (err) {
+      set({
+        notification: {
+          type: "error",
+          message: err instanceof Error ? err.message : "تعذر حذف جلسة الجرد.",
+        },
+      });
+    }
   },
 });
