@@ -12,7 +12,7 @@ const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 /// جلب قائمة بأسماء جميع الطابعات المثبتة في نظام ويندوز لاختيار طابعة الكاشير منها
 #[tauri::command]
-fn list_system_printers() -> Result<Vec<String>, String> {
+async fn list_system_printers() -> Result<Vec<String>, String> {
     #[cfg(target_os = "windows")]
     {
         let ps_script = "Add-Type -AssemblyName System.Drawing; [System.Drawing.Printing.PrinterSettings]::InstalledPrinters | ForEach-Object { $_ }";
@@ -40,7 +40,7 @@ fn list_system_printers() -> Result<Vec<String>, String> {
 
 /// طباعة الإيصال الحراري (80mm) بشكل صامت ومباشر على طابعة الكاشير دون فتح نافذة المتصفح
 #[tauri::command]
-fn print_thermal_receipt_silent(printer_name: String, receipt_text: String) -> Result<String, String> {
+async fn print_thermal_receipt_silent(printer_name: String, receipt_text: String) -> Result<String, String> {
     #[cfg(target_os = "windows")]
     {
         let mut temp_path = std::env::temp_dir();
@@ -64,10 +64,12 @@ fn print_thermal_receipt_silent(printer_name: String, receipt_text: String) -> R
             $targetPrinter = '{printer}'
             $lines = [System.IO.File]::ReadAllLines($filePath, [System.Text.Encoding]::UTF8)
 
-            $doc = New-Object System.Drawing.Printing.PrintDocument
-            if ($targetPrinter -ne '' -and ([System.Drawing.Printing.PrinterSettings]::InstalledPrinters -contains $targetPrinter)) {{
-                $doc.PrinterSettings.PrinterName = $targetPrinter
-            }}
+          if ($targetPrinter -eq '' -or $targetPrinter -match 'PDF|XPS|OneNote|Fax' -or -not ([System.Drawing.Printing.PrinterSettings]::InstalledPrinters -contains $targetPrinter)) {{
+    Write-Output 'PRINTER_SKIPPED'
+    exit 0
+}}
+$doc = New-Object System.Drawing.Printing.PrintDocument
+$doc.PrinterSettings.PrinterName = $targetPrinter
 
             $doc.PrintController = New-Object System.Drawing.Printing.StandardPrintController
 

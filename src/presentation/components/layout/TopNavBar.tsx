@@ -26,13 +26,8 @@ export type NavTabId =
   | "controlled"
   | "settings";
 
-export type NavPurchasesSubTab =
-  | "entry"
-  | "shortages"
-  | "orders"
-  | "returns"
-  | "reports";
-export type NavInventorySubTab = "stock" | "losses" | "stocktake";
+export type NavPurchasesSubTab = "entry" | "shortages" | "orders" | "returns" | "reports";
+export type NavInventorySubTab = "stock" | "losses";
 
 interface SubMenuItem {
   id: string;
@@ -496,3 +491,6 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
     </header>
   );
 };
+
+
+
