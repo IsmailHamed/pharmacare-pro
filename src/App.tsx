@@ -16,8 +16,12 @@ import {
 } from "./presentation/views/InventoryView";
 import { FinanceView } from "./presentation/views/FinanceView";
 import { ControlledRegistryView } from "./presentation/views/ControlledRegistryView";
-import { SettingsView } from "./presentation/views/SettingsView";
+import {
+  SettingsView,
+  SettingsSubTab,
+} from "./presentation/views/SettingsView";
 import { UserSwitchModal } from "./presentation/components/auth/UserSwitchModal";
+import { OnboardingWizardModal } from "./presentation/components/onboarding/OnboardingWizardModal";
 import { StatusBar } from "./presentation/components/StatusBar";
 import {
   TopNavBar,
@@ -28,6 +32,7 @@ import {
   ClinicalThemeService,
 } from "./infrastructure/config/ClinicalThemeService";
 import { SoundFeedbackService } from "./infrastructure/audio/SoundFeedbackService";
+import { AutoBackupService } from "./infrastructure/backup/AutoBackupService";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import {
   usePosStore,
@@ -35,6 +40,7 @@ import {
 } from "./application/store/usePosStore";
 
 const TOPBAR_AUTOHIDE_KEY = "PHARMACARE_TOPBAR_AUTOHIDE";
+const AUTO_BACKUP_POLL_INTERVAL_MS = 30 * 60 * 1000;
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTabId>("pos");
@@ -42,9 +48,13 @@ export default function App() {
     useState<PurchasesSubTab>("entry");
   const [inventorySubTab, setInventorySubTab] =
     useState<InventorySubTab>("stock");
+  const [settingsSubTab, setSettingsSubTab] =
+    useState<SettingsSubTab>("identity");
   const [openSuppliersSignal, setOpenSuppliersSignal] = useState(0);
 
   const [showUserModal, setShowUserModal] = useState(false);
+  const [isInitialDataLoaded, setIsInitialDataLoaded] = useState(false);
+  const [, setBackupHealthTick] = useState(0);
   const [clinicalMode, setClinicalMode] = useState<ClinicalThemeMode>(() =>
     ClinicalThemeService.getMode(),
   );
@@ -72,6 +82,7 @@ export default function App() {
   const pendingSyncCount = usePosStore(selectPendingSyncCount);
   const {
     syncPendingBatchToCloud,
+    checkAndRunScheduledAutoBackup,
     notification,
     setNotification,
     loadInitialData,
@@ -95,6 +106,9 @@ export default function App() {
     () => expenses.filter((e) => e.shiftId === "INVENTORY-LOSS").length,
     [expenses],
   );
+
+  // تقييم الحالة الصحية للنسخ الاحتياطي لعرضها وتحديثها باستمرار في الشريط السفلي
+  const backupHealth = AutoBackupService.getBackupHealthStatus(settings);
 
   const clearTopHideTimer = () => {
     if (topHideTimerRef.current !== null) {
@@ -173,9 +187,39 @@ export default function App() {
     setClinicalMode(ClinicalThemeService.init());
   }, []);
 
+  // تحميل البيانات الأولية ومزامنة إعدادات SQLite قبل عرض معالج الإعداد الأولي أو النسخ التلقائي
   useEffect(() => {
-    void loadInitialData();
+    let mounted = true;
+    void loadInitialData().finally(() => {
+      if (mounted) {
+        setIsInitialDataLoaded(true);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
   }, [loadInitialData]);
+
+  // فحص وتنفيذ النسخ الاحتياطي التلقائي المجدول وتحديث مؤشر حالته بعد الإقلاع وكل 30 دقيقة
+  useEffect(() => {
+    if (!isInitialDataLoaded || !settings.onboardingCompleted) return;
+
+    void checkAndRunScheduledAutoBackup();
+    const intervalId = window.setInterval(() => {
+      void checkAndRunScheduledAutoBackup();
+      setBackupHealthTick((prev) => prev + 1);
+    }, AUTO_BACKUP_POLL_INTERVAL_MS);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [
+    isInitialDataLoaded,
+    settings.onboardingCompleted,
+    settings.autoBackupEnabled,
+    settings.autoBackupIntervalHours,
+    checkAndRunScheduledAutoBackup,
+  ]);
 
   useEffect(() => {
     const handleOnline = () => setIsOffline(false);
@@ -258,13 +302,23 @@ export default function App() {
       clinicalMode={clinicalMode}
       onToggleClinicalMode={handleToggleClinicalMode}
       onOpenSettings={() => {
+        setSettingsSubTab("hardware");
         setActiveTab("settings");
         if (isBarsAutoHide) setIsBottomBarRevealed(false);
       }}
+      onOpenBackupSettings={() => {
+        setSettingsSubTab("backup");
+        setActiveTab("settings");
+        if (isBarsAutoHide) setIsBottomBarRevealed(false);
+      }}
+      backupHealth={backupHealth}
       soundEnabled={soundEnabled}
       onToggleSound={handleToggleSound}
     />
   );
+
+  const showOnboardingWizard =
+    isInitialDataLoaded && !settings.onboardingCompleted;
 
   return (
     <div className="flex flex-col h-screen bg-slate-950 text-slate-100 select-none overflow-hidden relative">
@@ -335,7 +389,12 @@ export default function App() {
         )}
         {activeTab === "finance" && <FinanceView />}
         {activeTab === "controlled" && <ControlledRegistryView />}
-        {activeTab === "settings" && <SettingsView />}
+        {activeTab === "settings" && (
+          <SettingsView
+            activeSubTab={settingsSubTab}
+            onChangeSubTab={setSettingsSubTab}
+          />
+        )}
       </main>
 
       {/* الوضع القياسي: الشريط السفلي ثابت بحجمه الكامل */}
@@ -371,6 +430,15 @@ export default function App() {
 
       {showUserModal && (
         <UserSwitchModal onClose={() => setShowUserModal(false)} />
+      )}
+
+      {/* معالج الإعداد الأولي عند تشغيل الصيدلية لأول مرة أو عند إعادة تشغيله من الإعدادات */}
+      {showOnboardingWizard && (
+        <OnboardingWizardModal
+          onComplete={() => {
+            void checkAndRunScheduledAutoBackup();
+          }}
+        />
       )}
     </div>
   );

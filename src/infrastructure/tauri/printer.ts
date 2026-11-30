@@ -6,11 +6,20 @@ import {
 import { SettingsService } from "../config/SettingsService";
 import { isTauriDesktop } from "../db/connection";
 
+export interface TestReceiptPrintResult {
+  ok: boolean;
+  mode: "DESKTOP_SILENT" | "BROWSER_SIMULATED" | "SKIPPED_VIRTUAL" | "ERROR";
+  message: string;
+}
+
 /**
  * تنسيق نص الإيصال الحراري (80mm) ليرسل مباشرة إلى طابعة الكاشير عبر نواة Rust
  */
 export const formatThermalReceiptText = (invoice: InvoiceEntity): string => {
   const settings = SettingsService.getSettings();
+  const currencySuffix = settings.currencySymbol?.trim()
+    ? ` ${settings.currencySymbol.trim()}`
+    : "";
   const divider = "----------------------------------------";
   const doubleDivider = "========================================";
   const dateStr = new Date(invoice.createdAt).toLocaleString("ar-SA");
@@ -49,27 +58,30 @@ export const formatThermalReceiptText = (invoice: InvoiceEntity): string => {
     const lineTotal = (item.qty * item.unitPrice).toFixed(2);
     lines.push(`${item.product.name} (${unitLabel})`);
     lines.push(
-      `   ${item.qty} × ${item.unitPrice.toFixed(2)} = ${lineTotal} ر.س`,
+      `   ${item.qty} × ${item.unitPrice.toFixed(2)} = ${lineTotal}${currencySuffix}`,
     );
   }
 
-  lines.push(divider, `الإجمالي الفرعي : ${invoice.subtotal.toFixed(2)} ر.س`);
+  lines.push(
+    divider,
+    `الإجمالي الفرعي : ${invoice.subtotal.toFixed(2)}${currencySuffix}`,
+  );
 
   if (invoice.discountPercent > 0) {
     lines.push(
-      `الخصم (${invoice.discountPercent}%)     : -${discountVal.toFixed(2)} ر.س`,
+      `الخصم (${invoice.discountPercent}%)     : -${discountVal.toFixed(2)}${currencySuffix}`,
     );
   }
 
   lines.push(
     doubleDivider,
-    `الصافي المطلوب  : ${invoice.totalAmount.toFixed(2)} ر.س`,
+    `الصافي المطلوب  : ${invoice.totalAmount.toFixed(2)}${currencySuffix}`,
   );
 
   if (showSplitBreakdown) {
     lines.push(
-      `${isReturn ? "المسترد نقداً   " : "المدفوع نقداً   "}: ${cashAmount.toFixed(2)} ر.س`,
-      `${isReturn ? "المخصوم من الذمم" : "المتبقي آجل     "}: ${creditAmount.toFixed(2)} ر.س`,
+      `${isReturn ? "المسترد نقداً   " : "المدفوع نقداً   "}: ${cashAmount.toFixed(2)}${currencySuffix}`,
+      `${isReturn ? "المخصوم من الذمم" : "المتبقي آجل     "}: ${creditAmount.toFixed(2)}${currencySuffix}`,
     );
   }
 
@@ -130,4 +142,85 @@ export const printThermalReceipt = async (
     `🖨️ [Browser Mode Simulated Print -> ${settings.thermalPrinterName}]:\n${receiptText}`,
   );
   return true;
+};
+
+/**
+ * طباعة إيصال تجريبي مختصر (4 أسطر عربية) عبر Rust للتحقق من الطابعة الحرارية وسلامة الخط قبل بدء البيع
+ */
+export const printTestThermalReceipt = async (
+  printerName: string,
+  pharmacyName?: string,
+  currencySymbol?: string,
+): Promise<TestReceiptPrintResult> => {
+  const cleanPrinter = printerName.trim();
+  if (!cleanPrinter) {
+    return {
+      ok: false,
+      mode: "ERROR",
+      message: "يرجى اختيار أو كتابة اسم الطابعة الحرارية أولاً.",
+    };
+  }
+
+  // تنبيه واضح عند اختيار طابعة افتراضية لأن الأمر الصامت في Rust يتجاوز طابعات PDF/XPS/Fax
+  if (/PDF|XPS|OneNote|Fax/i.test(cleanPrinter)) {
+    return {
+      ok: false,
+      mode: "SKIPPED_VIRTUAL",
+      message: `الطابعة (${cleanPrinter}) طابعة افتراضية وليست طابعة كاشير حرارية — يرجى اختيار طابعة الإيصالات الفعلية.`,
+    };
+  }
+
+  const resolvedName =
+    pharmacyName?.trim() || SettingsService.getSettings().pharmacyName;
+  const resolvedCurrency = currencySymbol?.trim() || "—";
+  const nowStr = new Date().toLocaleString("ar-EG", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+  // 4 أسطر عربية تجريبية واضحة للتحقق من الاتصال والمحاذاة وجودة الخط العربي
+  const receiptText = [
+    `اختبار طباعة — ${resolvedName}`,
+    `الطابعة: ${cleanPrinter}`,
+    `التاريخ: ${nowStr} | العملة: ${resolvedCurrency}`,
+    "الحالة: اتصال الطابعة والخط العربي سليمان 100%",
+    "",
+    "",
+  ].join("\n");
+
+  if (isTauriDesktop()) {
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      await invoke<string>("print_thermal_receipt_silent", {
+        printerName: cleanPrinter,
+        receiptText,
+      });
+      return {
+        ok: true,
+        mode: "DESKTOP_SILENT",
+        message: `تم إرسال الإيصال التجريبي بنجاح إلى الطابعة (${cleanPrinter}).`,
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        mode: "ERROR",
+        message:
+          error instanceof Error
+            ? `تعذر إرسال الإيصال التجريبي: ${error.message}`
+            : "تعذر إرسال الإيصال التجريبي إلى الطابعة.",
+      };
+    }
+  }
+
+  console.info(
+    `🖨️ [Browser Mode Simulated Test Receipt -> ${cleanPrinter}]:\n${receiptText}`,
+  );
+  return {
+    ok: true,
+    mode: "BROWSER_SIMULATED",
+    message: `تمت محاكاة طباعة الإيصال التجريبي على (${cleanPrinter}) في وضع المتصفح (الطباعة الفعلية تعمل على نسخة سطح المكتب).`,
+  };
 };
