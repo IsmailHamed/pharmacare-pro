@@ -30,7 +30,7 @@ export class SoundFeedbackService {
     return SoundFeedbackService.enabled;
   }
 
-  static setEnabled(value: boolean): boolean {
+  static setEnabled(value: boolean, silent = false): boolean {
     SoundFeedbackService.enabled = value;
     try {
       if (typeof window !== "undefined" && window.localStorage) {
@@ -39,7 +39,7 @@ export class SoundFeedbackService {
     } catch {
       // تجاهل أخطاء التخزين
     }
-    if (value) {
+    if (value && !silent) {
       SoundFeedbackService.playPackAdd();
     }
     return SoundFeedbackService.enabled;

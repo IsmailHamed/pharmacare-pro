@@ -46,6 +46,9 @@ export interface PharmacySettingsEntity {
   // إعدادات أمان الجلسة: القفل التلقائي برمز PIN بعد فترة الخمول بالدقائق (0 = معطّل)
   autoLockMinutes?: number;
 
+  defaultPosLayoutMode?: "split" | "dropdown";
+  soundFeedbackEnabled?: boolean;
+
   // إعدادات النسخ الاحتياطي التلقائي المحلي (Auto-Backup)
   autoBackupEnabled?: boolean;
   autoBackupOnShiftClose?: boolean;

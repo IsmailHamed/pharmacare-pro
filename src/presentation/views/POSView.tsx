@@ -38,13 +38,16 @@ import {
 type PosLayoutMode = "split" | "dropdown";
 const POS_LAYOUT_STORAGE_KEY = "pharmacare_pos_layout_mode";
 
-// قراءة تفضيل وضع العرض المحفوظ محلياً للجهاز مع الرجوع الآمن للوضع المقسوم عند أول تشغيل
-const loadSavedPosLayoutMode = (): PosLayoutMode => {
+// قراءة تفضيل وضع العرض المحفوظ محلياً مع اعتماد الإعداد الافتراضي من قاعدة البيانات عند أول تشغيل
+const loadSavedPosLayoutMode = (
+  fallbackMode: PosLayoutMode = "split",
+): PosLayoutMode => {
   try {
     const saved = window.localStorage.getItem(POS_LAYOUT_STORAGE_KEY);
-    return saved === "dropdown" ? "dropdown" : "split";
+    if (saved === "dropdown" || saved === "split") return saved;
+    return fallbackMode;
   } catch {
-    return "split";
+    return fallbackMode;
   }
 };
 
@@ -58,10 +61,17 @@ export const POSView: React.FC = () => {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  // حالة وضع عرض نقطة البيع المحفوظة محلياً (مقسوم أو بحث منسدل)
-  const [layoutMode, setLayoutMode] = useState<PosLayoutMode>(
-    loadSavedPosLayoutMode,
+  // حالة وضع عرض نقطة البيع (تعتمد الإعداد العام المحفوظ وتستجيب لزر التبديل السريع)
+  const [layoutMode, setLayoutMode] = useState<PosLayoutMode>(() =>
+    loadSavedPosLayoutMode(store.settings.defaultPosLayoutMode ?? "split"),
   );
+
+  useEffect(() => {
+    if (store.settings.defaultPosLayoutMode) {
+      setLayoutMode(store.settings.defaultPosLayoutMode);
+    }
+  }, [store.settings.defaultPosLayoutMode]);
+
   // تتبّع الصنف المظلّل حالياً داخل القائمة المنسدلة لربطه باختصار البدائل العلمية (F4)
   const [highlightedDropdownProduct, setHighlightedDropdownProduct] =
     useState<ProductEntity | null>(null);

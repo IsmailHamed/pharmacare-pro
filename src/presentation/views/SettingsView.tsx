@@ -9,10 +9,12 @@ import { HardwareCloudSection } from "../components/settings/HardwareCloudSectio
 import { PrintTemplatesSection } from "../components/settings/PrintTemplatesSection";
 import { StaffManagementSection } from "../components/settings/StaffManagementSection";
 import { BackupMaintenanceSection } from "../components/settings/BackupMaintenanceSection";
+import { GeneralSettingsSection } from "../components/settings/GeneralSettingsSection";
 import {
   Settings,
   Building2,
   Printer,
+  Cog,
   SlidersHorizontal,
   Users,
   DatabaseBackup,
@@ -22,6 +24,7 @@ import {
 
 export type SettingsSubTab =
   | "identity"
+  | "general"
   | "hardware"
   | "print"
   | "staff"
@@ -96,7 +99,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <Building2 className="w-4 h-4" />
           هوية الصيدلية
         </button>
-
+        <button
+          type="button"
+          onClick={() => setActiveSubTab("general")}
+          className={`px-4 py-2 rounded-xl font-bold flex items-center gap-2 transition ${
+            activeSubTab === "general"
+              ? "bg-teal-600 text-white shadow-md"
+              : "text-slate-400 hover:text-white hover:bg-slate-800"
+          }`}
+        >
+          <Cog className="w-4 h-4" />
+          الإعدادات العامة
+        </button>
         <button
           type="button"
           onClick={() => setActiveSubTab("hardware")}
@@ -172,6 +186,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* عرض المكون النشط على كامل المساحة */}
       <div className="w-full">
         {activeSubTab === "identity" && <PharmacyIdentitySection />}
+        {activeSubTab === "general" && <GeneralSettingsSection />}
         {activeSubTab === "hardware" && <HardwareCloudSection />}
         {activeSubTab === "print" && (
           <PrintTemplatesSection

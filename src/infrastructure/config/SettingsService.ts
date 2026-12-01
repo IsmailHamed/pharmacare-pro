@@ -1,7 +1,8 @@
 import { PharmacySettingsEntity } from "../../domain/entities";
 import { isTauriDesktop, sqliteRaw } from "../db/connection";
-
+import { SoundFeedbackService } from "../audio/SoundFeedbackService";
 const SETTINGS_STORAGE_KEY = "pharmacare_pro_settings_v1";
+const POS_LAYOUT_STORAGE_KEY = "pharmacare_pos_layout_mode";
 
 export const DEFAULT_PHARMACY_SETTINGS: PharmacySettingsEntity = {
   pharmacyName: "صيدلية فارماكير برو",
@@ -15,6 +16,8 @@ export const DEFAULT_PHARMACY_SETTINGS: PharmacySettingsEntity = {
   currencySymbol: "",
   onboardingCompleted: false,
   autoLockMinutes: 0,
+  defaultPosLayoutMode: "split",
+  soundFeedbackEnabled: true,
   autoBackupEnabled: true,
   autoBackupOnShiftClose: true,
   autoBackupIntervalHours: 24,
@@ -53,6 +56,10 @@ const normalizeSettings = (
       0,
       Math.min(120, Math.round(Number(merged.autoLockMinutes) || 0)),
     ),
+    defaultPosLayoutMode:
+      merged.defaultPosLayoutMode === "dropdown" ? "dropdown" : "split",
+    soundFeedbackEnabled: merged.soundFeedbackEnabled ?? true,
+
     autoBackupEnabled: merged.autoBackupEnabled ?? true,
     autoBackupOnShiftClose: merged.autoBackupOnShiftClose ?? true,
     autoBackupIntervalHours: Math.max(
@@ -103,7 +110,17 @@ export class SettingsService {
               SETTINGS_STORAGE_KEY,
               JSON.stringify(merged),
             );
+            if (!window.localStorage.getItem(POS_LAYOUT_STORAGE_KEY)) {
+              window.localStorage.setItem(
+                POS_LAYOUT_STORAGE_KEY,
+                merged.defaultPosLayoutMode ?? "split",
+              );
+            }
           }
+          SoundFeedbackService.setEnabled(
+            merged.soundFeedbackEnabled ?? true,
+            true,
+          );
           return merged;
         }
       } catch {
@@ -120,8 +137,12 @@ export class SettingsService {
 
     if (typeof window !== "undefined") {
       window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(clean));
+      window.localStorage.setItem(
+        POS_LAYOUT_STORAGE_KEY,
+        clean.defaultPosLayoutMode ?? "split",
+      );
     }
-
+    SoundFeedbackService.setEnabled(clean.soundFeedbackEnabled ?? true, true);
     // حفظ نسخة دائمة داخل ملف pharmacare.db في ويندوز
     if (isTauriDesktop() && sqliteRaw) {
       void sqliteRaw.execute(
