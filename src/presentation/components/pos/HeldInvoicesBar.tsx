@@ -1,5 +1,6 @@
 import React from "react";
 import { HeldInvoiceEntity } from "../../../domain/entities";
+import { useCurrency } from "../../hooks/useCurrency";
 import { FileText, PauseCircle, Plus, UserCheck } from "lucide-react";
 
 interface Props {
@@ -27,6 +28,7 @@ export const HeldInvoicesBar: React.FC<Props> = ({
   invoicesCount = 0,
   onOpenHistory,
 }) => {
+  const { currencySymbol, format } = useCurrency();
   // إخفاء الشريط فقط إذا لم يكن زر سجل الفواتير مدمجاً فيه وكانت السلة والتبويبات فارغة
   if (!onOpenHistory && heldInvoices.length === 0 && activeCartCount === 0) {
     return null;
@@ -47,7 +49,7 @@ export const HeldInvoicesBar: React.FC<Props> = ({
           </span>
           {activeCartCount > 0 ? (
             <span className="bg-emerald-950/80 border border-emerald-800 text-emerald-300 font-mono text-[10px] px-1.5 py-0.2 rounded">
-              {activeCartCount} صنف • {activeCartTotal.toFixed(2)}
+              {activeCartCount} صنف • {format(activeCartTotal)}
             </span>
           ) : (
             <span className="text-[10px] text-slate-400">(سلة جاهزة)</span>
@@ -80,7 +82,8 @@ export const HeldInvoicesBar: React.FC<Props> = ({
                 {inv.customerName}
               </span>
               <span className="bg-slate-900/80 border border-amber-900/80 text-amber-300/90 font-mono text-[10px] px-1.5 py-0.2 rounded">
-                {inv.items.length} صنف • {heldTotal.toFixed(0)} ر.س
+                {inv.items.length} صنف • {heldTotal.toFixed(0)}
+                {currencySymbol ? ` ${currencySymbol}` : ""}
               </span>
               {shortcutLabel && (
                 <kbd className="bg-slate-900 group-hover:bg-amber-950 border border-amber-700/70 text-amber-300 font-mono text-[9px] px-1.5 py-0.5 rounded">

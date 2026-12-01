@@ -1,4 +1,5 @@
 import { PurchaseInvoiceEntity } from "../../../../domain/entities";
+import { formatMoney } from "../../../../domain/utils/currency";
 import {
   CsvCellValue,
   exportRowsToCsv,
@@ -241,6 +242,7 @@ export const printPurchaseReportsA4 = (params: {
   supplierFilter: string;
   pharmacyName: string;
   pharmacyPhone?: string;
+  currencySymbol?: string;
 }): void => {
   const {
     filteredInvoices,
@@ -248,6 +250,7 @@ export const printPurchaseReportsA4 = (params: {
     supplierFilter,
     pharmacyName,
     pharmacyPhone,
+    currencySymbol,
   } = params;
   if (filteredInvoices.length === 0) return;
 
@@ -279,8 +282,8 @@ export const printPurchaseReportsA4 = (params: {
             <div class="sub mono">القيد: ${escapePrintHtml(inv.id)} | فاتورة المورد: ${escapePrintHtml(inv.supplierInvoiceNumber || "—")}${inv.purchaseOrderId ? ` | أمر الشراء: ${escapePrintHtml(inv.purchaseOrderId)}` : ""}</div>
           </div>
           <div style="text-align:left;">
-            <div class="mono bold">الإجمالي: ${inv.totalAmount.toFixed(2)} ر.س | البونص: ${inv.totalBonusValue.toFixed(2)} ر.س</div>
-            <div class="sub mono">${escapePrintHtml(new Date(inv.createdAt).toLocaleString("ar-SA"))}</div>
+            <div class="mono bold">الإجمالي: ${escapePrintHtml(formatMoney(inv.totalAmount, currencySymbol))} | البونص: ${escapePrintHtml(formatMoney(inv.totalBonusValue, currencySymbol))}</div>
+          <div class="sub mono">${escapePrintHtml(new Date(inv.createdAt).toLocaleString("ar-SA"))}</div>
           </div>
         </div>
         <table>
@@ -342,10 +345,10 @@ export const printPurchaseReportsA4 = (params: {
   </div>
   <div class="summary">
     <div class="box"><div class="box-label">عدد الفواتير</div><div class="box-val mono">${summary.invoicesCount}</div></div>
-    <div class="box"><div class="box-label">إجمالي المشتريات</div><div class="box-val mono">${summary.totalAmount.toFixed(2)} ر.س</div></div>
+    <div class="box"><div class="box-label">إجمالي المشتريات</div><div class="box-val mono">${escapePrintHtml(formatMoney(summary.totalAmount, currencySymbol))}</div></div>
     <div class="box"><div class="box-label">نقدي / آجل</div><div class="box-val mono" style="font-size:11px;">${summary.cashTotal.toFixed(2)} / ${summary.creditTotal.toFixed(2)}</div></div>
-    <div class="box"><div class="box-label">قيمة البونص المجاني</div><div class="box-val mono">${summary.totalBonusValue.toFixed(2)} ر.س</div></div>
-  </div>
+    <div class="box"><div class="box-label">قيمة البونص المجاني</div><div class="box-val mono">${escapePrintHtml(formatMoney(summary.totalBonusValue, currencySymbol))}</div></div>
+    </div>
   ${invoicesHtml}
 </body>
 </html>`;

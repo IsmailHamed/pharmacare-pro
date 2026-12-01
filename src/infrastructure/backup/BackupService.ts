@@ -10,18 +10,24 @@ import { writeSnapshotToDesktopSQLite } from "./backupSqliteWriter";
 
 export type { FullBackupPayload };
 
+export interface BackupRestoreSummary {
+  productsCount: number;
+  invoicesCount: number;
+  usersCount: number;
+  suppliersCount: number;
+  purchaseOrdersCount: number;
+  exportedAt: string;
+}
+
 export class BackupService {
   /**
-   * تصدير نسخة احتياطية كاملة لجميع جداول قاعدة البيانات والموظفين والمستودعات وأوامر الشراء ومرتجعات المشتريات وجلسات الجرد وإعدادات الصيدلية كملف JSON
+   * بناء كائن النسخة الاحتياطية الكامل بجميع الجداول التشغيلية والإعدادات
    */
-  static exportBackupFile(
+  static buildBackupPayload(
     stateData: FullBackupPayload["data"],
     settings: PharmacySettingsEntity,
-  ): string {
+  ): FullBackupPayload {
     const now = new Date();
-    const datePart = now.toISOString().slice(0, 10);
-    const timePart = now.toTimeString().slice(0, 5).replace(":", "-");
-    const fileName = `PharmaCare_Backup_${datePart}_${timePart}.json`;
 
     const resolvedUsers =
       stateData.users && stateData.users.length > 0
@@ -44,7 +50,7 @@ export class BackupService {
       ? stateData.stocktakeSessions
       : sqliteEngine.getSnapshot().stocktakeSessions || [];
 
-    const backupObject: FullBackupPayload = {
+    return {
       meta: {
         app: "PharmaCare Pro",
         version: "1.0.0",
@@ -61,7 +67,21 @@ export class BackupService {
         stocktakeSessions: resolvedStocktakeSessions,
       },
     };
+  }
 
+  /**
+   * تصدير نسخة احتياطية كاملة كملف JSON وتحديث توقيت آخر نسخ يدوي
+   */
+  static exportBackupFile(
+    stateData: FullBackupPayload["data"],
+    settings: PharmacySettingsEntity,
+  ): string {
+    const now = new Date();
+    const datePart = now.toISOString().slice(0, 10);
+    const timePart = now.toTimeString().slice(0, 5).replace(":", "-");
+    const fileName = `PharmaCare_Backup_${datePart}_${timePart}.json`;
+
+    const backupObject = this.buildBackupPayload(stateData, settings);
     const jsonString = JSON.stringify(backupObject, null, 2);
     const blob = new Blob([jsonString], {
       type: "application/json;charset=utf-8",
@@ -76,22 +96,19 @@ export class BackupService {
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
 
+    SettingsService.patchSettings({
+      lastManualBackupAt: backupObject.meta.exportedAt,
+    });
+
     return fileName;
   }
 
   /**
-   * قراءة ملف النسخة الاحتياطية والتحقق من سلامته واستعادة كافة الجداول
-   * في SQLite (pharmacare.db) وفي الذاكرة المحلية بأمان كامل
+   * التحقق من نص JSON واستعادة كافة الجداول في SQLite (pharmacare.db) والذاكرة المحلية
    */
-  static async restoreFromBackupFile(file: File): Promise<{
-    productsCount: number;
-    invoicesCount: number;
-    usersCount: number;
-    suppliersCount: number;
-    purchaseOrdersCount: number;
-    exportedAt: string;
-  }> {
-    const rawText = await file.text();
+  static async restoreFromBackupJson(
+    rawText: string,
+  ): Promise<BackupRestoreSummary> {
     const {
       snapshot,
       settings,
@@ -113,9 +130,14 @@ export class BackupService {
       overwriteStocktakeSessionsTable,
     );
 
-    // 2. استعادة إعدادات الصيدلية إن وجدت داخل النسخة الاحتياطية
+    // 2. استعادة إعدادات الصيدلية إن وجدت مع اعتماد اكتمال الإعداد الأولي
     if (settings) {
-      SettingsService.saveSettings(settings);
+      SettingsService.saveSettings({
+        ...settings,
+        onboardingCompleted: true,
+      });
+    } else {
+      SettingsService.patchSettings({ onboardingCompleted: true });
     }
 
     // 3. تحديث المحرك المحلي (sqliteEngine) بعد نجاح الكتابة على سطح المكتب
@@ -163,8 +185,17 @@ export class BackupService {
   }
 
   /**
-   * إعادة ضبط المصنع الكاملة (تصفير الذاكرة و localStorage وكافة الجداول التشغيلية في pharmacare.db
-   * وإعادة زرع البيانات الأولية والوردية الافتراضية والمدير الافتراضي مع الحفاظ على إعدادات الصيدلية والطابعة)
+   * قراءة ملف النسخة الاحتياطية (.json) واستعادته
+   */
+  static async restoreFromBackupFile(
+    file: File,
+  ): Promise<BackupRestoreSummary> {
+    const rawText = await file.text();
+    return this.restoreFromBackupJson(rawText);
+  }
+
+  /**
+   * إعادة ضبط المصنع الكاملة
    */
   static async resetDatabaseToFactory(): Promise<void> {
     const freshSnapshot = sqliteEngine.resetToFactory();

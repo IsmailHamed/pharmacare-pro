@@ -26,6 +26,7 @@ export interface SyncQueueItemEntity {
   createdAt: string;
   syncedAt?: string;
 }
+
 export interface PharmacySettingsEntity {
   pharmacyName: string;
   phone: string;
@@ -35,4 +36,22 @@ export interface PharmacySettingsEntity {
   thermalPrinterName: string;
   cloudSyncUrl: string;
   scannerMaxIntervalMs: number;
+
+  // إعدادات العملة للفواتير والإيصالات
+  currencySymbol?: string;
+
+  // إعدادات التشغيل الأولي (First-Run Onboarding)
+  onboardingCompleted?: boolean;
+
+  // إعدادات أمان الجلسة: القفل التلقائي برمز PIN بعد فترة الخمول بالدقائق (0 = معطّل)
+  autoLockMinutes?: number;
+
+  // إعدادات النسخ الاحتياطي التلقائي المحلي (Auto-Backup)
+  autoBackupEnabled?: boolean;
+  autoBackupOnShiftClose?: boolean;
+  autoBackupIntervalHours?: number;
+  autoBackupRetentionCount?: number;
+  autoBackupDir?: string;
+  lastManualBackupAt?: string;
+  lastAutoBackupAt?: string;
 }

@@ -14,6 +14,9 @@ import {
   Building2,
   Package,
   ClipboardCheck,
+  Pin,
+  PinOff,
+  Lock,
 } from "lucide-react";
 
 export type NavTabId =
@@ -30,7 +33,7 @@ export type NavPurchasesSubTab =
   | "orders"
   | "returns"
   | "reports";
-export type NavInventorySubTab = "stock" | "stocktake" | "losses";
+export type NavInventorySubTab = "stock" | "losses" | "stocktake";
 
 interface SubMenuItem {
   id: string;
@@ -58,6 +61,9 @@ interface TopNavBarProps {
   activeSuppliersCount: number;
   productsCount: number;
   inventoryLossCount: number;
+  isAutoHide: boolean;
+  onToggleAutoHide: () => void;
+  onLockScreen: () => void;
 }
 
 const TABS: {
@@ -114,6 +120,9 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   activeSuppliersCount,
   productsCount,
   inventoryLossCount,
+  isAutoHide,
+  onToggleAutoHide,
+  onLockScreen,
 }) => {
   const [openDropdownTab, setOpenDropdownTab] = useState<NavTabId | null>(null);
   const navRef = useRef<HTMLElement>(null);
@@ -257,6 +266,18 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             setOpenDropdownTab(null);
           },
         },
+        {
+          id: "inventory-stocktake",
+          label: "جلسات الجرد الفعلي",
+          icon: ClipboardList,
+          isActive:
+            activeTab === "inventory" && inventorySubTab === "stocktake",
+          onSelect: () => {
+            onSelectInventorySubTab("stocktake");
+            onSelectTab("inventory");
+            setOpenDropdownTab(null);
+          },
+        },
       ];
 
       if (canViewCost) {
@@ -301,7 +322,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
         : "text-sky-400";
 
   return (
-    <header className="bg-slate-900 border-b border-slate-800 px-5 py-3 flex items-center justify-between gap-4 relative z-30">
+    <header className="bg-slate-900 border-b border-slate-800 px-5 py-3 flex items-center justify-between gap-4 relative z-30 shadow-lg">
       <div className="flex items-center gap-3 shrink-0">
         <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 font-extrabold shadow-[0_0_10px_rgba(16,185,129,0.2)]">
           Rx
@@ -433,24 +454,56 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
         })}
       </nav>
 
-      <button
-        type="button"
-        onClick={onOpenUserModal}
-        title="اضغط لتبديل المستخدم السريع عبر الرمز السري (PIN)"
-        className="shrink-0 flex items-center gap-2 bg-slate-950 hover:bg-slate-800 border border-slate-800 hover:border-amber-500/40 px-3 py-1.5 rounded-lg transition text-xs"
-      >
-        <div className="bg-amber-500/15 p-1.5 rounded-md border border-amber-500/30">
-          <User className="w-3.5 h-3.5 text-amber-400" />
-        </div>
-        <div className="text-right leading-tight">
-          <div className="font-bold text-white text-xs">
-            {currentUser?.name || "تسجيل الدخول"}
+      <div className="shrink-0 flex items-center gap-2">
+        <button
+          type="button"
+          onClick={onOpenUserModal}
+          title="اضغط لتبديل المستخدم السريع عبر الرمز السري (PIN)"
+          className="flex items-center gap-2 bg-slate-950 hover:bg-slate-800 border border-slate-800 hover:border-amber-500/40 px-3 py-1.5 rounded-lg transition text-xs"
+        >
+          <div className="bg-amber-500/15 p-1.5 rounded-md border border-amber-500/30">
+            <User className="w-3.5 h-3.5 text-amber-400" />
           </div>
-          <div className={`text-[10px] font-bold ${roleBadgeCls}`}>
-            {roleLabel}
+          <div className="text-right leading-tight">
+            <div className="font-bold text-white text-xs">
+              {currentUser?.name || "تسجيل الدخول"}
+            </div>
+            <div className={`text-[10px] font-bold ${roleBadgeCls}`}>
+              {roleLabel}
+            </div>
           </div>
-        </div>
-      </button>
+        </button>
+        {/* زر قفل الشاشة يدوياً برمز PIN (Alt+L) */}
+        <button
+          type="button"
+          onClick={onLockScreen}
+          title="قفل الشاشة فوراً وطلب الرمز السري PIN (Alt+L)"
+          className="p-2 rounded-lg border bg-slate-950 border-slate-800 text-slate-400 hover:text-amber-300 hover:border-amber-500/40 hover:bg-slate-800 transition"
+        >
+          <Lock className="w-4 h-4" />
+        </button>
+        {/* زر طيّ / تثبيت الشريط العلوي (وضع التركيز والإخفاء التلقائي) */}
+        <button
+          type="button"
+          onClick={onToggleAutoHide}
+          title={
+            isAutoHide
+              ? "تثبيت الشريط العلوي (إلغاء الإخفاء التلقائي — Alt+M)"
+              : "طيّ الشريط العلوي تلقائياً لزيادة مساحة الشاشة (Alt+M)"
+          }
+          className={`p-2 rounded-lg border transition ${
+            isAutoHide
+              ? "bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25"
+              : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white hover:bg-slate-800"
+          }`}
+        >
+          {isAutoHide ? (
+            <Pin className="w-4 h-4" />
+          ) : (
+            <PinOff className="w-4 h-4" />
+          )}
+        </button>
+      </div>
     </header>
   );
 };

@@ -7,7 +7,7 @@ import {
   Copy,
   ShoppingBasket,
 } from "lucide-react";
-
+import { useCurrency } from "../../../hooks/useCurrency";
 interface Props {
   baskets: LiveSupplierBasket[];
   activeSupplierFilter: string;
@@ -33,6 +33,7 @@ export const LiveSupplierBasketsBar: React.FC<Props> = ({
   onCreateBasket,
   onCopyBasket,
 }) => {
+  const { format } = useCurrency();
   if (baskets.length === 0) return null;
 
   return (
@@ -88,7 +89,7 @@ export const LiveSupplierBasketsBar: React.FC<Props> = ({
                       <>
                         <span>•</span>
                         <b className="text-amber-300">
-                          {basket.estimatedTotal.toFixed(2)} ر.س
+                          {format(basket.estimatedTotal)}
                         </b>
                       </>
                     )}

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { ClinicalThemeMode } from "../../infrastructure/config/ClinicalThemeService";
+import { BackupHealthStatus } from "../../infrastructure/backup/AutoBackupService";
 import { isTauriDesktop } from "../../infrastructure/db/connection";
 import {
   Cloud,
@@ -7,6 +8,8 @@ import {
   Printer,
   Barcode,
   Database,
+  DatabaseBackup,
+  AlertTriangle,
   Moon,
   Sun,
   RefreshCw,
@@ -26,6 +29,8 @@ interface Props {
   onOpenSettings: () => void;
   soundEnabled?: boolean;
   onToggleSound?: () => void;
+  backupHealth?: BackupHealthStatus;
+  onOpenBackupSettings?: () => void;
 }
 
 const formatShiftClock = (date: Date): string =>
@@ -35,9 +40,22 @@ const formatShiftClock = (date: Date): string =>
     hour12: true,
   });
 
+const formatLastBackupTooltip = (iso: string | null): string => {
+  if (!iso) return "لم يتم حفظ أي نسخة احتياطية بعد";
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return "غير معروف";
+  return parsed.toLocaleString("ar-EG", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+};
+
 /**
  * شريط الحالة السفلي الدائم (System & Clinical Status Bar)
- * يوضح حالة اتصال السحابة، الطابعة، قارئ الليزر، قاعدة البيانات، الصوت، والوضع الليلي السريري
+ * يوضح حالة اتصال السحابة، النسخ الاحتياطي، الطابعة، قارئ الليزر، قاعدة البيانات، الصوت، والوضع الليلي السريري
  */
 export const StatusBar: React.FC<Props> = ({
   isOffline,
@@ -50,6 +68,8 @@ export const StatusBar: React.FC<Props> = ({
   onOpenSettings,
   soundEnabled = true,
   onToggleSound,
+  backupHealth,
+  onOpenBackupSettings,
 }) => {
   const [clockText, setClockText] = useState<string>(() =>
     formatShiftClock(new Date()),
@@ -67,9 +87,44 @@ export const StatusBar: React.FC<Props> = ({
     return () => window.clearInterval(timer);
   }, []);
 
+  const handleOpenBackup = () => {
+    if (onOpenBackupSettings) {
+      onOpenBackupSettings();
+    } else {
+      onOpenSettings();
+    }
+  };
+
+  // تجهيز نص وتلميح مؤشر حالة النسخ الاحتياطي
+  const backupLastText = backupHealth
+    ? formatLastBackupTooltip(backupHealth.lastBackupAt)
+    : "";
+  const backupHoursRounded =
+    backupHealth?.hoursSinceLastBackup != null
+      ? Math.floor(backupHealth.hoursSinceLastBackup)
+      : null;
+
+  const backupLabel = !backupHealth
+    ? ""
+    : backupHealth.level === "OK"
+      ? "النسخ: آمن"
+      : backupHealth.level === "WARNING"
+        ? `نسخ متأخر (${backupHoursRounded ?? 24} س)`
+        : backupHealth.lastBackupAt
+          ? "نسخ متأخر جداً"
+          : "بلا نسخة احتياطية";
+
+  const backupTitle = !backupHealth
+    ? ""
+    : backupHealth.level === "OK"
+      ? `حالة النسخ الاحتياطي آمنة — آخر نسخة: ${backupLastText} (اضغط لفتح إدارة النسخ الاحتياطي)`
+      : backupHealth.level === "WARNING"
+        ? `تنبيه: مرّ أكثر من 24 ساعة منذ آخر نسخة احتياطية (${backupLastText}) — اضغط لفتح النسخ الاحتياطي`
+        : `تحذير مهم: لا توجد نسخة احتياطية حديثة (${backupLastText}) — اضغط فوراً لتأمين بيانات الصيدلية`;
+
   return (
     <footer className="shrink-0 bg-slate-900 border-t border-slate-800 px-4 py-1.5 flex items-center justify-between gap-3 text-[11px] text-slate-400">
-      {/* الجانب الأيمن: حالة السحابة والمزامنة + الطابعة + قارئ الليزر + SQLite */}
+      {/* الجانب الأيمن: حالة السحابة والمزامنة + النسخ الاحتياطي + الطابعة + قارئ الليزر + SQLite */}
       <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar">
         {/* مؤشر السحابة والمزامنة السريعة */}
         <button
@@ -103,6 +158,38 @@ export const StatusBar: React.FC<Props> = ({
             </span>
           )}
         </button>
+
+        {/* مؤشر حالة النسخ الاحتياطي المحلي والتنبيه عند التأخر */}
+        {backupHealth && (
+          <button
+            type="button"
+            onClick={handleOpenBackup}
+            title={backupTitle}
+            className={`shrink-0 flex items-center gap-1.5 px-2 py-0.5 rounded-md border font-bold transition ${
+              backupHealth.level === "OK"
+                ? "bg-emerald-950/40 hover:bg-emerald-900/60 border-emerald-800/70 text-emerald-300"
+                : backupHealth.level === "WARNING"
+                  ? "bg-amber-950/60 hover:bg-amber-900/70 border-amber-700/80 text-amber-300"
+                  : "bg-rose-950/70 hover:bg-rose-900/80 border-rose-700 text-rose-200"
+            }`}
+          >
+            {backupHealth.level === "OK" ? (
+              <DatabaseBackup className="w-3.5 h-3.5 text-emerald-400" />
+            ) : (
+              <AlertTriangle
+                className={`w-3.5 h-3.5 ${
+                  backupHealth.level === "WARNING"
+                    ? "text-amber-400"
+                    : "text-rose-400"
+                }`}
+              />
+            )}
+            <span>{backupLabel}</span>
+            {backupHealth.level === "CRITICAL" && (
+              <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse" />
+            )}
+          </button>
+        )}
 
         {/* مؤشر حالة الطابعة (الليزر / الحرارية) */}
         <button

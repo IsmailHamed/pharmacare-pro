@@ -20,14 +20,37 @@ import {
   ShieldAlert,
 } from "lucide-react";
 
-type SettingsSubTab = "identity" | "hardware" | "print" | "staff" | "backup";
+export type SettingsSubTab =
+  | "identity"
+  | "hardware"
+  | "print"
+  | "staff"
+  | "backup";
 
-export const SettingsView: React.FC = () => {
+interface SettingsViewProps {
+  activeSubTab?: SettingsSubTab;
+  onChangeSubTab?: (subTab: SettingsSubTab) => void;
+}
+
+export const SettingsView: React.FC<SettingsViewProps> = ({
+  activeSubTab: controlledSubTab,
+  onChangeSubTab,
+}) => {
   const { currentUser } = usePosStore();
   const pendingSyncCount = usePosStore(selectPendingSyncCount);
   const runtimeInfo = getSystemRuntimeInfo();
 
-  const [activeSubTab, setActiveSubTab] = useState<SettingsSubTab>("identity");
+  // دعم التحكم الخارجي بالتبويب الفرعي (مثلاً عند الفتح المباشر من StatusBar) مع بقاء الحالة المحلية كافتراضي
+  const [internalSubTab, setInternalSubTab] =
+    useState<SettingsSubTab>("identity");
+  const activeSubTab = controlledSubTab ?? internalSubTab;
+  const setActiveSubTab = (subTab: SettingsSubTab) => {
+    if (onChangeSubTab) {
+      onChangeSubTab(subTab);
+    } else {
+      setInternalSubTab(subTab);
+    }
+  };
 
   // تشديد الصلاحية بمبدأ الإغلاق الآمن (Fail-Closed): عند غياب المستخدم الحالي تكون الصلاحية false
   const canManageSettings =

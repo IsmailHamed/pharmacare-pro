@@ -11,6 +11,7 @@ import {
   computeInvoiceReturnSummary,
   formatStripsLabel,
 } from "../../../domain/utils/returnTracker";
+import { formatMoney } from "../../../domain/utils/currency";
 import { CompleteCheckoutUseCase } from "../../use-cases/CompleteCheckoutUseCase";
 import { ClinicalDecisionUseCase } from "../../use-cases/ClinicalDecisionUseCase";
 import {
@@ -413,7 +414,7 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
           type: "info",
           message: `تم تبديل وحدة (${result.productName}) إلى: ${
             result.nextUnit === "pack" ? "علبة كاملة" : "شريط فرط"
-          } (${result.nextUnitPrice.toFixed(2)} ر.س)`,
+          } (${formatMoney(result.nextUnitPrice, state.settings.currencySymbol)})`,
         },
       });
 
@@ -675,6 +676,7 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
         loadInitialData,
         currentUser,
         shifts,
+        settings,
       } = get();
 
       // قفل محاسبي: منع إتمام أي فاتورة بيع أو مرتجع والوردية مغلقة
@@ -752,7 +754,7 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
           set({
             notification: {
               type: "error",
-              message: `أدخل مبلغاً نقدياً جزئياً أكبر من 0 وأقل من صافي الفاتورة (${total.toFixed(2)} ر.س) أو اختر نقدي/آجل.`,
+              message: `أدخل مبلغاً نقدياً جزئياً أكبر من 0 وأقل من صافي الفاتورة (${formatMoney(total, settings.currencySymbol)}) أو اختر نقدي/آجل.`,
             },
           });
           return null;
@@ -782,6 +784,7 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
                 : undefined,
             splitCashAmount:
               paymentMode === "SPLIT" ? splitCashAmount : undefined,
+            currencySymbol: settings.currencySymbol,
           },
         );
 
@@ -794,7 +797,7 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
           lastPrintedInvoice: savedInvoice,
           notification: {
             type: "success",
-            message: `تم حفظ الفاتورة رقم ${savedInvoice.id} وخصم الدفعات (FIFO) بنجاح — الصافي: ${savedInvoice.totalAmount.toFixed(2)} ر.س`,
+            message: `تم حفظ الفاتورة رقم ${savedInvoice.id} وخصم الدفعات (FIFO) بنجاح — الصافي: ${formatMoney(savedInvoice.totalAmount, get().settings.currencySymbol)}`,
           },
         });
 

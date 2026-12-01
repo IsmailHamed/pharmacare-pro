@@ -4,6 +4,7 @@ import {
   PurchaseOrderDispatchChannel,
   SupplierEntity,
 } from "../../../domain/entities";
+import { useCurrency } from "../../hooks/useCurrency";
 import {
   buildProductSearchIndex,
   searchProductsFuzzy,
@@ -85,6 +86,7 @@ export const PurchaseShortagesTab: React.FC<Props> = ({
     markPurchaseOrderSent,
   } = usePosStore();
 
+  const { format } = useCurrency();
   const [orderQtyMap, setOrderQtyMap] = useState<Record<string, number>>({});
   const [assignedSupplierMap, setAssignedSupplierMap] = useState<
     Record<string, string>
@@ -787,7 +789,7 @@ export const PurchaseShortagesTab: React.FC<Props> = ({
                   : "التكلفة التقديرية للنطاق"}
               </div>
               <div className="font-mono font-extrabold text-amber-400 text-sm">
-                {totalEstimatedCost.toFixed(2)} ر.س
+                {format(totalEstimatedCost)}
               </div>
             </div>
           )}

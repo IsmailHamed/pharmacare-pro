@@ -12,6 +12,61 @@ export const DEFAULT_PHARMACY_SETTINGS: PharmacySettingsEntity = {
   thermalPrinterName: "POS-80-Series",
   cloudSyncUrl: "http://localhost:4000",
   scannerMaxIntervalMs: 45,
+  currencySymbol: "",
+  onboardingCompleted: false,
+  autoLockMinutes: 0,
+  autoBackupEnabled: true,
+  autoBackupOnShiftClose: true,
+  autoBackupIntervalHours: 24,
+  autoBackupRetentionCount: 10,
+  autoBackupDir: "",
+};
+
+const normalizeSettings = (
+  settings: Partial<PharmacySettingsEntity>,
+): PharmacySettingsEntity => {
+  const merged = {
+    ...DEFAULT_PHARMACY_SETTINGS,
+    ...settings,
+  };
+
+  return {
+    pharmacyName:
+      (merged.pharmacyName || "").trim() ||
+      DEFAULT_PHARMACY_SETTINGS.pharmacyName,
+    phone: (merged.phone || "").trim(),
+    address: (merged.address || "").trim(),
+    taxNumber: (merged.taxNumber || "").trim(),
+    receiptFooter: (merged.receiptFooter || "").trim(),
+    thermalPrinterName:
+      (merged.thermalPrinterName || "").trim() || "POS-80-Series",
+    cloudSyncUrl:
+      (merged.cloudSyncUrl || "").trim().replace(/\/+$/, "") ||
+      "http://localhost:4000",
+    scannerMaxIntervalMs: Math.max(
+      20,
+      Math.min(120, Number(merged.scannerMaxIntervalMs) || 45),
+    ),
+    currencySymbol: (merged.currencySymbol || "").trim().slice(0, 10),
+    onboardingCompleted: Boolean(merged.onboardingCompleted),
+    autoLockMinutes: Math.max(
+      0,
+      Math.min(120, Math.round(Number(merged.autoLockMinutes) || 0)),
+    ),
+    autoBackupEnabled: merged.autoBackupEnabled ?? true,
+    autoBackupOnShiftClose: merged.autoBackupOnShiftClose ?? true,
+    autoBackupIntervalHours: Math.max(
+      1,
+      Math.min(168, Math.round(Number(merged.autoBackupIntervalHours) || 24)),
+    ),
+    autoBackupRetentionCount: Math.max(
+      3,
+      Math.min(30, Math.round(Number(merged.autoBackupRetentionCount) || 10)),
+    ),
+    autoBackupDir: (merged.autoBackupDir || "").trim(),
+    lastManualBackupAt: merged.lastManualBackupAt || undefined,
+    lastAutoBackupAt: merged.lastAutoBackupAt || undefined,
+  };
 };
 
 export class SettingsService {
@@ -23,10 +78,7 @@ export class SettingsService {
       const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
       if (!raw) return DEFAULT_PHARMACY_SETTINGS;
       const parsed = JSON.parse(raw) as Partial<PharmacySettingsEntity>;
-      return {
-        ...DEFAULT_PHARMACY_SETTINGS,
-        ...parsed,
-      };
+      return normalizeSettings(parsed);
     } catch {
       return DEFAULT_PHARMACY_SETTINGS;
     }
@@ -45,7 +97,7 @@ export class SettingsService {
           const parsed = JSON.parse(
             String(rows[0].payload),
           ) as Partial<PharmacySettingsEntity>;
-          const merged = { ...DEFAULT_PHARMACY_SETTINGS, ...parsed };
+          const merged = normalizeSettings(parsed);
           if (typeof window !== "undefined") {
             window.localStorage.setItem(
               SETTINGS_STORAGE_KEY,
@@ -64,22 +116,7 @@ export class SettingsService {
   static saveSettings(
     settings: PharmacySettingsEntity,
   ): PharmacySettingsEntity {
-    const clean: PharmacySettingsEntity = {
-      pharmacyName:
-        settings.pharmacyName.trim() || DEFAULT_PHARMACY_SETTINGS.pharmacyName,
-      phone: settings.phone.trim(),
-      address: settings.address.trim(),
-      taxNumber: settings.taxNumber.trim(),
-      receiptFooter: settings.receiptFooter.trim(),
-      thermalPrinterName: settings.thermalPrinterName.trim() || "POS-80-Series",
-      cloudSyncUrl:
-        settings.cloudSyncUrl.trim().replace(/\/+$/, "") ||
-        "http://localhost:4000",
-      scannerMaxIntervalMs: Math.max(
-        20,
-        Math.min(120, Number(settings.scannerMaxIntervalMs) || 45),
-      ),
-    };
+    const clean = normalizeSettings(settings);
 
     if (typeof window !== "undefined") {
       window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(clean));
@@ -94,5 +131,18 @@ export class SettingsService {
     }
 
     return clean;
+  }
+
+  /**
+   * تحديث جزئي لبعض حقول الإعدادات (مثل توقيت آخر نسخة احتياطية أو حالة الإعداد الأولي)
+   */
+  static patchSettings(
+    patch: Partial<PharmacySettingsEntity>,
+  ): PharmacySettingsEntity {
+    const current = this.getSettings();
+    return this.saveSettings({
+      ...current,
+      ...patch,
+    });
   }
 }

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { usePosStore } from "../../../application/store/usePosStore";
+import { useCurrency } from "../../hooks/useCurrency";
 import { PurchaseOrderEntity } from "../../../domain/entities";
 import { buildWhatsAppUrl } from "../../../domain/utils/whatsappHelper";
 import {
@@ -76,7 +77,7 @@ export const PurchaseOrdersTab: React.FC<Props> = ({
     cancelPurchaseOrder,
     deleteDraftPurchaseOrder,
   } = usePosStore();
-
+  const { currencySymbol, format } = useCurrency();
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<OrderStatusFilter>("ALL");
   const [dateRange, setDateRange] =
@@ -98,8 +99,8 @@ export const PurchaseOrdersTab: React.FC<Props> = ({
   const columnsState = useTableColumns("purchase_orders_table", orderColumns);
 
   const exportColumns = useMemo(
-    () => getOrderExportColumns(canViewCost),
-    [canViewCost],
+    () => getOrderExportColumns(canViewCost, currencySymbol),
+    [canViewCost, currencySymbol],
   );
 
   const stats = useMemo(
@@ -287,7 +288,7 @@ export const PurchaseOrdersTab: React.FC<Props> = ({
                 تقديري متبقٍ مفتوح
               </div>
               <div className="font-mono font-extrabold text-amber-300 text-sm">
-                {stats.openEstimatedValue.toFixed(2)} ر.س
+                {format(stats.openEstimatedValue)}
               </div>
             </div>
           )}
@@ -610,7 +611,7 @@ export const PurchaseOrdersTab: React.FC<Props> = ({
                 {canViewCost &&
                   columnsState.isVisible("estimatedTotalAmount") && (
                     <td className="py-3 px-3 text-center font-mono font-extrabold text-amber-300">
-                      {order.estimatedTotalAmount.toFixed(2)} ر.س
+                      {format(order.estimatedTotalAmount)}
                     </td>
                   )}
 

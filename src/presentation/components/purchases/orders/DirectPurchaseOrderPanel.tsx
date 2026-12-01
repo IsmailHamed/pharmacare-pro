@@ -3,6 +3,7 @@ import { usePosStore } from "../../../../application/store/usePosStore";
 import { PurchaseOrderLineDraftInput } from "../../../../application/store/storeTypes";
 import { ProductEntity, SupplierEntity } from "../../../../domain/entities";
 import { ProductQuickPicker } from "../../common/ProductQuickPicker";
+import { useCurrency } from "../../../hooks/useCurrency";
 import { Plus, Save, Trash2, X } from "lucide-react";
 
 interface Props {
@@ -26,7 +27,7 @@ export const DirectPurchaseOrderPanel: React.FC<Props> = ({
   onCreated,
 }) => {
   const { createPurchaseOrdersBatch, setNotification } = usePosStore();
-
+  const { format } = useCurrency();
   const [newOrderSupplierId, setNewOrderSupplierId] = useState("");
   const [useManualSupplierName, setUseManualSupplierName] = useState(
     () => activeSuppliers.length === 0,
@@ -280,11 +281,10 @@ export const DirectPurchaseOrderPanel: React.FC<Props> = ({
                     </td>
                     {canViewCost && (
                       <td className="py-2 px-3 text-left font-mono font-bold text-amber-300">
-                        {(
+                        {format(
                           entry.orderedPacks *
-                          (entry.product.weightedCostPrice || 0)
-                        ).toFixed(2)}{" "}
-                        ر.س
+                            (entry.product.weightedCostPrice || 0),
+                        )}
                       </td>
                     )}
                     <td className="py-2 px-2 text-center">
@@ -318,9 +318,7 @@ export const DirectPurchaseOrderPanel: React.FC<Props> = ({
           {canViewCost && newOrderItems.length > 0 && (
             <span className="mr-3">
               التقديري:{" "}
-              <b className="text-amber-300">
-                {newOrderEstimatedTotal.toFixed(2)} ر.س
-              </b>
+              <b className="text-amber-300">{format(newOrderEstimatedTotal)}</b>
             </span>
           )}
         </div>

@@ -87,6 +87,19 @@ export const createFinanceShiftSlice: PosSlice<FinanceShiftSlice> = (
     await invoiceRepo.saveShift(closedShift);
     await get().loadInitialData();
 
+    // تنفيذ نسخة احتياطية تلقائية عند إغلاق الوردية إذا كان الخيار مفعّلاً
+    let autoBackupNote = "";
+    const currentSettings = get().settings;
+    if (
+      currentSettings.autoBackupEnabled !== false &&
+      currentSettings.autoBackupOnShiftClose !== false
+    ) {
+      const saved = await get().createAutoBackupSnapshot("SHIFT_CLOSE", true);
+      if (saved) {
+        autoBackupNote = " | تم حفظ نسخة احتياطية تلقائية";
+      }
+    }
+
     const statusText =
       variance === 0
         ? "الصندوق مطابق تماماً (0.00)"
@@ -97,7 +110,7 @@ export const createFinanceShiftSlice: PosSlice<FinanceShiftSlice> = (
     set({
       notification: {
         type: variance < 0 ? "error" : "success",
-        message: `تم إغلاق الوردية (${closedShift.id}) — ${statusText} | المورّد للخزنة: ${safeDrop.toFixed(2)} | العهدة المرحلة: ${nextFloat.toFixed(2)}`,
+        message: `تم إغلاق الوردية (${closedShift.id}) — ${statusText} | المورّد للخزنة: ${safeDrop.toFixed(2)} | العهدة المرحلة: ${nextFloat.toFixed(2)}${autoBackupNote}`,
       },
     });
   },

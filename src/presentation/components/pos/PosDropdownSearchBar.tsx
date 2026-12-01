@@ -7,6 +7,7 @@ import React, {
   useState,
 } from "react";
 import { ProductEntity } from "../../../domain/entities";
+import { useCurrency } from "../../hooks/useCurrency";
 import {
   buildLasaRiskGroupSet,
   parseLasaDisplay,
@@ -53,6 +54,7 @@ export const PosDropdownSearchBar = forwardRef<HTMLInputElement, Props>(
     ref,
   ) => {
     const [isOpen, setIsOpen] = useState(false);
+    const { format } = useCurrency();
     const [showEmptyList, setShowEmptyList] = useState(false);
     const [activeIndex, setActiveIndex] = useState(0);
 
@@ -327,7 +329,7 @@ export const PosDropdownSearchBar = forwardRef<HTMLInputElement, Props>(
                               : ""}
                           </div>
                           <div className="text-[11px] text-emerald-400 font-extrabold">
-                            {p.packPrice.toFixed(2)} ر.س
+                            {format(p.packPrice)}
                           </div>
                         </div>
 

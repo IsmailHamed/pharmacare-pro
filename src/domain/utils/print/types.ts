@@ -74,6 +74,7 @@ export interface InvoiceReceiptRenderInput {
   discountPercent: number;
   totalAmount: number;
   footerText?: string;
+  currencySymbol?: string;
   config: ThermalReceiptConfig;
   cashPaidAmount?: number;
   creditAmount?: number;

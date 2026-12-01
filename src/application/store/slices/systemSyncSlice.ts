@@ -1,6 +1,10 @@
 import { pushBatchToCloudServer } from "../../../infrastructure/tauri/system";
 import { SettingsService } from "../../../infrastructure/config/SettingsService";
 import { BackupService } from "../../../infrastructure/backup/BackupService";
+import {
+  AutoBackupService,
+  AutoBackupTrigger,
+} from "../../../infrastructure/backup/AutoBackupService";
 import { sqliteEngine } from "../../../infrastructure/db/database";
 import {
   PosState,
@@ -22,6 +26,25 @@ const deriveActiveRole = (user: UserEntity | null): "CASHIER" | "ADMIN" => {
   return user.role === "ADMIN" ? "ADMIN" : "CASHIER";
 };
 
+const extractBackupData = (state: PosState) => ({
+  products: state.products,
+  invoices: state.invoices,
+  purchaseInvoices: state.purchaseInvoices,
+  purchaseReturns: state.purchaseReturns,
+  purchaseOrders: state.purchaseOrders,
+  stocktakeSessions: state.stocktakeSessions,
+  controlledLogs: state.controlledLogs,
+  expenses: state.expenses,
+  shifts: state.shifts,
+  syncQueue: state.syncQueue,
+  ledgerPayments: state.ledgerPayments,
+  users: state.users,
+  suppliers: state.suppliers,
+});
+
+// حارس لمنع تشغيل نسختين مجدولتين بالتوازي عند الإقلاع أو الفحص الدوري
+let isScheduledAutoBackupRunning = false;
+
 export type SystemSyncSlice = Pick<
   PosState,
   | "products"
@@ -40,6 +63,7 @@ export type SystemSyncSlice = Pick<
   | "notification"
   | "users"
   | "currentUser"
+  | "isStartupPinUnlocked"
   | "activeRole"
   | "loadInitialData"
   | "updatePharmacySettings"
@@ -47,11 +71,15 @@ export type SystemSyncSlice = Pick<
   | "syncPendingBatchToCloud"
   | "exportDatabaseBackup"
   | "restoreDatabaseBackup"
+  | "createAutoBackupSnapshot"
+  | "restoreAutoBackupSnapshot"
+  | "checkAndRunScheduledAutoBackup"
   | "resetDemoDatabase"
   | "loadUsers"
   | "addOrUpdateUser"
   | "toggleUserStatus"
   | "loginWithPinOrBarcode"
+  | "lockScreen"
   | "loadSuppliers"
   | "addOrUpdateSupplier"
   | "toggleSupplierStatus"
@@ -74,6 +102,7 @@ export const createSystemSyncSlice: PosSlice<SystemSyncSlice> = (set, get) => ({
   notification: null,
   users: [DEFAULT_ADMIN_USER],
   currentUser: DEFAULT_ADMIN_USER,
+  isStartupPinUnlocked: false,
   activeRole: "ADMIN",
 
   loadInitialData: async () => {
@@ -130,7 +159,7 @@ export const createSystemSyncSlice: PosSlice<SystemSyncSlice> = (set, get) => ({
       settings: saved,
       notification: {
         type: "success",
-        message: "تم حفظ إعدادات الصيدلية والطابعة والمزامنة بنجاح.",
+        message: "تم حفظ إعدادات الصيدلية والطابعة والنسخ الاحتياطي بنجاح.",
       },
     });
   },
@@ -187,25 +216,12 @@ export const createSystemSyncSlice: PosSlice<SystemSyncSlice> = (set, get) => ({
   exportDatabaseBackup: () => {
     const state = get();
     const fileName = BackupService.exportBackupFile(
-      {
-        products: state.products,
-        invoices: state.invoices,
-        purchaseInvoices: state.purchaseInvoices,
-        purchaseReturns: state.purchaseReturns,
-        purchaseOrders: state.purchaseOrders,
-        stocktakeSessions: state.stocktakeSessions,
-        controlledLogs: state.controlledLogs,
-        expenses: state.expenses,
-        shifts: state.shifts,
-        syncQueue: state.syncQueue,
-        ledgerPayments: state.ledgerPayments,
-        users: state.users,
-        suppliers: state.suppliers,
-      },
+      extractBackupData(state),
       state.settings,
     );
 
     set({
+      settings: SettingsService.getSettings(),
       notification: {
         type: "success",
         message: `تم تصدير النسخة الاحتياطية الكاملة بنجاح (${fileName}).`,
@@ -236,6 +252,87 @@ export const createSystemSyncSlice: PosSlice<SystemSyncSlice> = (set, get) => ({
               : "فشل استعادة النسخة الاحتياطية.",
         },
       });
+    }
+  },
+
+  createAutoBackupSnapshot: async (
+    trigger: AutoBackupTrigger = "MANUAL_SNAPSHOT",
+    silent = false,
+  ) => {
+    try {
+      const state = get();
+      const entry = await AutoBackupService.createAutoBackup(
+        extractBackupData(state),
+        state.settings,
+        trigger,
+      );
+
+      set({ settings: SettingsService.getSettings() });
+
+      if (!silent) {
+        set({
+          notification: {
+            type: "success",
+            message: `تم حفظ نسخة احتياطية محلية بنجاح (${entry.fileName}).`,
+          },
+        });
+      }
+      return true;
+    } catch (err) {
+      if (!silent) {
+        set({
+          notification: {
+            type: "error",
+            message:
+              err instanceof Error
+                ? `فشل حفظ النسخة الاحتياطية التلقائية: ${err.message}`
+                : "فشل حفظ النسخة الاحتياطية التلقائية.",
+          },
+        });
+      }
+      return false;
+    }
+  },
+
+  restoreAutoBackupSnapshot: async (fileName: string) => {
+    try {
+      const summary = await AutoBackupService.restoreAutoBackup(
+        fileName,
+        get().settings.autoBackupDir,
+      );
+      get().clearCart();
+      await get().loadInitialData();
+      set({
+        heldInvoices: [],
+        pendingOrderForInvoice: null,
+        notification: {
+          type: "success",
+          message: `تمت الاستعادة من النسخة التلقائية بنجاح (${summary.productsCount} صنف دوائي، ${summary.invoicesCount} فاتورة، ${summary.usersCount} موظف).`,
+        },
+      });
+    } catch (err) {
+      set({
+        notification: {
+          type: "error",
+          message:
+            err instanceof Error
+              ? err.message
+              : "فشل استعادة النسخة الاحتياطية التلقائية.",
+        },
+      });
+    }
+  },
+
+  checkAndRunScheduledAutoBackup: async () => {
+    if (isScheduledAutoBackupRunning) return;
+    const currentSettings = get().settings;
+    if (!AutoBackupService.isAutoBackupDue(currentSettings)) return;
+
+    isScheduledAutoBackupRunning = true;
+    try {
+      await get().createAutoBackupSnapshot("DAILY", true);
+    } finally {
+      isScheduledAutoBackupRunning = false;
     }
   },
 
@@ -372,6 +469,7 @@ export const createSystemSyncSlice: PosSlice<SystemSyncSlice> = (set, get) => ({
 
     set({
       currentUser: matchedUser,
+      isStartupPinUnlocked: true,
       activeRole: deriveActiveRole(matchedUser),
       notification: {
         type: "success",
@@ -386,7 +484,13 @@ export const createSystemSyncSlice: PosSlice<SystemSyncSlice> = (set, get) => ({
     });
     return true;
   },
-
+  // قفل شاشة التطبيق فوراً وإعادة طلب رمز PIN (يدوياً أو تلقائياً عند الخمول)
+  lockScreen: () => {
+    set({
+      isStartupPinUnlocked: false,
+      notification: null,
+    });
+  },
   loadSuppliers: async () => {
     const [allSuppliers, syncQueue] = await Promise.all([
       supplierRepo.getAllSuppliers(),

@@ -4,6 +4,7 @@ import {
   PurchaseReturnEntity,
 } from "../../../../domain/entities";
 import { resolveInvoicePaymentBreakdown } from "../../../../domain/entities/Invoice";
+import { formatMoney } from "../../../../domain/utils/currency";
 import { usePosStore } from "../../../../application/store/usePosStore";
 import {
   escapePrintHtml,
@@ -103,6 +104,7 @@ export const buildChronologicalStatementRows = (params: {
   purchaseInvoices: LedgerPurchaseInvoiceItem[];
   purchaseReturns?: LedgerPurchaseReturnItem[];
   ledgerPayments: LedgerPaymentItem[];
+  currencySymbol?: string;
 }): StatementRow[] => {
   const {
     party,
@@ -110,6 +112,7 @@ export const buildChronologicalStatementRows = (params: {
     purchaseInvoices,
     purchaseReturns = [],
     ledgerPayments,
+    currencySymbol,
   } = params;
   if (!party) return [];
 
@@ -151,7 +154,7 @@ export const buildChronologicalStatementRows = (params: {
             addition: creditAmount,
             deduction: 0,
             notes: isSplit
-              ? `مدفوع نقداً: ${cashAmount.toFixed(2)} ر.س • إجمالي الفاتورة: ${inv.totalAmount.toFixed(2)} ر.س • ${inv.items.length} صنف`
+              ? `مدفوع نقداً: ${formatMoney(cashAmount, currencySymbol)} • إجمالي الفاتورة: ${formatMoney(inv.totalAmount, currencySymbol)} • ${inv.items.length} صنف`
               : `${inv.items.length} صنف`,
             performedByName: inv.performedByName,
             subtotal: inv.subtotal,
@@ -170,7 +173,7 @@ export const buildChronologicalStatementRows = (params: {
             addition: 0,
             deduction: creditAmount,
             notes: isSplit
-              ? `مسترد نقداً: ${cashAmount.toFixed(2)} ر.س • إجمالي المرتجع: ${inv.totalAmount.toFixed(2)} ر.س • ${inv.items.length} صنف`
+              ? `مسترد نقداً: ${formatMoney(cashAmount, currencySymbol)} • إجمالي المرتجع: ${formatMoney(inv.totalAmount, currencySymbol)} • ${inv.items.length} صنف`
               : `${inv.items.length} صنف مرتجع`,
             performedByName: inv.performedByName,
             subtotal: inv.subtotal,
@@ -282,8 +285,15 @@ export const buildWhatsAppStatementText = (params: {
   chronologicalRows: StatementRow[];
   pharmacyName: string;
   pharmacyPhone?: string;
+  currencySymbol?: string;
 }): string => {
-  const { party, chronologicalRows, pharmacyName, pharmacyPhone } = params;
+  const {
+    party,
+    chronologicalRows,
+    pharmacyName,
+    pharmacyPhone,
+    currencySymbol,
+  } = params;
   const isCustomer = party.partyType === "CUSTOMER";
   const today = new Date().toLocaleDateString("ar-SA");
 
@@ -291,10 +301,9 @@ export const buildWhatsAppStatementText = (params: {
     const dateShort = new Date(row.createdAt).toLocaleDateString("ar-SA");
     const amountStr =
       row.addition > 0
-        ? `+${row.addition.toFixed(2)}`
-        : `-${row.deduction.toFixed(2)}`;
-    const mainLine = `• ${dateShort} | ${row.label} (${row.referenceId}): ${amountStr} ر.س → الرصيد: ${row.runningBalance.toFixed(2)}`;
-
+        ? `+${formatMoney(row.addition, currencySymbol)}`
+        : `-${formatMoney(row.deduction, currencySymbol)}`;
+    const mainLine = `• ${dateShort} | ${row.label} (${row.referenceId}): ${amountStr} → الرصيد: ${formatMoney(row.runningBalance, currencySymbol)}`;
     if (row.items && row.items.length > 0) {
       const medsSummary = row.items
         .map((item) => `${item.name} (${item.qty} ${item.unitLabel})`)
@@ -310,9 +319,9 @@ export const buildWhatsAppStatementText = (params: {
     `التاريخ: ${today}`,
     `${isCustomer ? "السيد / العميل" : "السادة / المستودع"}: *${party.partyName}*`,
     `--------------------------------`,
-    `إجمالي الآجل: ${party.totalCreditAmount.toFixed(2)} ر.س`,
-    `إجمالي المسدد: ${party.totalPaidAmount.toFixed(2)} ر.س`,
-    `*الرصيد المتبقي الحالي: ${party.remainingBalance.toFixed(2)} ر.س*`,
+    `إجمالي الآجل: ${formatMoney(party.totalCreditAmount, currencySymbol)}`,
+    `إجمالي المسدد: ${formatMoney(party.totalPaidAmount, currencySymbol)}`,
+    `*الرصيد المتبقي الحالي: ${formatMoney(party.remainingBalance, currencySymbol)}*`,
     ...(recentLines.length > 0
       ? [`--------------------------------`, `آخر الحركات:`, ...recentLines]
       : []),
@@ -329,8 +338,15 @@ export const printPartyStatementA4 = (params: {
   chronologicalRows: StatementRow[];
   pharmacyName: string;
   pharmacyPhone?: string;
+  currencySymbol?: string;
 }): void => {
-  const { party, chronologicalRows, pharmacyName, pharmacyPhone } = params;
+  const {
+    party,
+    chronologicalRows,
+    pharmacyName,
+    pharmacyPhone,
+    currencySymbol,
+  } = params;
   const isCustomer = party.partyType === "CUSTOMER";
   const today = new Date().toLocaleString("ar-SA");
 
@@ -427,16 +443,16 @@ export const printPartyStatementA4 = (params: {
   <div class="summary">
     <div class="box">
       <div class="box-label">إجمالي الفواتير الآجلة</div>
-      <div class="box-val mono">${party.totalCreditAmount.toFixed(2)} ر.س</div>
-    </div>
+      <div class="box-val mono">${escapePrintHtml(formatMoney(party.totalCreditAmount, currencySymbol))}</div>
+      </div>
     <div class="box">
       <div class="box-label">إجمالي المسدد</div>
-      <div class="box-val mono">${party.totalPaidAmount.toFixed(2)} ر.س</div>
-    </div>
+      <div class="box-val mono">${escapePrintHtml(formatMoney(party.totalPaidAmount, currencySymbol))}</div>
+      </div>
     <div class="box">
       <div class="box-label">الرصيد المتبقي الحالي</div>
-      <div class="box-val mono">${party.remainingBalance.toFixed(2)} ر.س</div>
-    </div>
+      <div class="box-val mono">${escapePrintHtml(formatMoney(party.remainingBalance, currencySymbol))}</div>
+      </div>
   </div>
   <table>
     <thead>

@@ -21,7 +21,7 @@ import {
   PurchaseInvoiceLineCard,
 } from "./entry/PurchaseInvoiceLineCard";
 import { Settings2, Barcode, ClipboardCheck, X } from "lucide-react";
-
+import { useCurrency } from "../../hooks/useCurrency";
 interface Props {
   products: ProductEntity[];
   activeSuppliers: SupplierEntity[];
@@ -74,6 +74,7 @@ export const PurchaseEntryTab: React.FC<Props> = ({
   onSubmitPurchase,
 }) => {
   const [supplier, setSupplier] = useState("");
+  const { format } = useCurrency();
   const [useManualSupplier, setUseManualSupplier] = useState(false);
   const [supplierInvoiceNumber, setSupplierInvoiceNumber] = useState("");
   const [paymentMode, setPaymentMode] = useState<"CASH" | "CREDIT">("CASH");
@@ -477,13 +478,13 @@ export const PurchaseEntryTab: React.FC<Props> = ({
           <span className="text-slate-400">
             قيمة البونص المجاني:{" "}
             <b className="font-mono text-emerald-400">
-              {totalBonusValue.toFixed(2)}
+              {format(totalBonusValue)}
             </b>
           </span>
           <span className="text-slate-400">
             إجمالي الفاتورة:{" "}
             <b className="font-mono text-white text-sm">
-              {totalInvoice.toFixed(2)} ر.س
+              {format(totalInvoice)}
             </b>
           </span>
           <button

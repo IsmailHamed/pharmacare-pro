@@ -87,6 +87,7 @@ export const LedgerPartyStatement: React.FC<Props> = ({
         purchaseInvoices,
         purchaseReturns: resolvedPurchaseReturns,
         ledgerPayments,
+        currencySymbol: settings.currencySymbol,
       }),
     [
       party,
@@ -94,6 +95,7 @@ export const LedgerPartyStatement: React.FC<Props> = ({
       purchaseInvoices,
       resolvedPurchaseReturns,
       ledgerPayments,
+      settings.currencySymbol,
     ],
   );
 
@@ -156,6 +158,7 @@ export const LedgerPartyStatement: React.FC<Props> = ({
       chronologicalRows,
       pharmacyName: settings.pharmacyName,
       pharmacyPhone: settings.phone,
+      currencySymbol: settings.currencySymbol,
     });
     await navigator.clipboard.writeText(text);
     setCopied(true);
@@ -172,6 +175,7 @@ export const LedgerPartyStatement: React.FC<Props> = ({
       chronologicalRows,
       pharmacyName: settings.pharmacyName,
       pharmacyPhone: settings.phone,
+      currencySymbol: settings.currencySymbol,
     });
   };
 

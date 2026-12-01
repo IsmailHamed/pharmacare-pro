@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { usePosStore } from "../../../application/store/usePosStore";
+import { useCurrency } from "../../hooks/useCurrency";
 import {
   InvoiceEntity,
   resolveInvoicePaymentBreakdown,
@@ -29,7 +30,7 @@ import {
   DEFAULT_INVOICE_SORT,
   INVOICE_COLUMNS,
   INVOICE_DEFAULT_DIRECTIONS,
-  INVOICE_EXPORT_COLUMNS,
+  buildInvoiceExportColumns,
   INVOICE_SORT_ACCESSORS,
   InvoicePaymentFilter,
   InvoiceTypeFilter,
@@ -68,6 +69,11 @@ export const InvoicesHistoryTab: React.FC<Props> = ({
   onReturnInvoiceLoaded,
 }) => {
   const storeInvoices = usePosStore((s) => s.invoices);
+  const { currencySymbol, format } = useCurrency();
+  const invoiceExportColumns = useMemo(
+    () => buildInvoiceExportColumns(currencySymbol),
+    [currencySymbol],
+  );
   const setLastPrintedInvoice = usePosStore((s) => s.setLastPrintedInvoice);
   const loadInvoiceForReturn = usePosStore((s) => s.loadInvoiceForReturn);
 
@@ -322,7 +328,7 @@ export const InvoicesHistoryTab: React.FC<Props> = ({
 
                   <TableExportButton
                     items={filteredInvoices}
-                    columns={INVOICE_EXPORT_COLUMNS}
+                    columns={invoiceExportColumns}
                     isColumnVisible={columnsState.isVisible}
                     fileNamePrefix="Finance_Invoices_History"
                     itemLabel="فاتورة"
@@ -345,7 +351,7 @@ export const InvoicesHistoryTab: React.FC<Props> = ({
                         : "text-emerald-400"
                     }
                   >
-                    {filteredNetTotal.toFixed(2)} ر.س
+                    {format(filteredNetTotal)}
                   </b>
                   <span className="text-slate-500 font-sans mr-2 hidden md:inline">
                     • اضغط على أي صف لعرض أصناف الفاتورة وتفاصيلها
@@ -598,7 +604,7 @@ export const InvoicesHistoryTab: React.FC<Props> = ({
                         isSale ? "text-emerald-400" : "text-rose-400"
                       }`}
                     >
-                      {inv.totalAmount.toFixed(2)} ر.س
+                      {format(inv.totalAmount)}
                     </div>
                     {inv.discountPercent > 0 && (
                       <div className="text-[10px] font-mono text-amber-400">

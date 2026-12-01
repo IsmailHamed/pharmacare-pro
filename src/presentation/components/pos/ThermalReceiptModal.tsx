@@ -173,6 +173,7 @@ export const ThermalReceiptModal: React.FC<Props> = ({ invoice, onClose }) => {
       cashPaidAmount: cashAmount,
       creditAmount,
       footerText: resolvedFooter,
+      currencySymbol: settings.currencySymbol,
       config: receiptConfig,
     });
     printHtmlDocument(html);

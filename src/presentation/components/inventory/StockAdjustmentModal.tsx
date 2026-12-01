@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { ProductEntity } from "../../../domain/entities";
 import { usePosStore } from "../../../application/store/usePosStore";
+import { useCurrency } from "../../hooks/useCurrency";
 import {
   ClipboardCheck,
   X,
@@ -32,7 +33,7 @@ export const StockAdjustmentModal: React.FC<Props> = ({
   const canAdjustStock = usePosStore(
     (s) => s.currentUser?.permissions.canAdjustStock ?? false,
   );
-
+  const { format } = useCurrency();
   const [actualPacks, setActualPacks] = useState<string>("0");
   const [actualLooseStrips, setActualLooseStrips] = useState<string>("0");
   const [targetBatchId, setTargetBatchId] = useState<string>("AUTO_FIFO");
@@ -160,7 +161,7 @@ export const StockAdjustmentModal: React.FC<Props> = ({
                   <>
                     {" | "}التكلفة المرجحة:{" "}
                     <b className="font-mono text-amber-400">
-                      {product.weightedCostPrice.toFixed(2)} ر.س
+                      {format(product.weightedCostPrice)}
                     </b>
                   </>
                 )}
@@ -297,7 +298,7 @@ export const StockAdjustmentModal: React.FC<Props> = ({
                 className="rounded accent-rose-500"
               />
               {canViewCostAndProfit
-                ? `تقييد قيمة التالف/العجز (${Math.abs(financialImpact).toFixed(2)} ر.س) كخسارة مخزنية في قائمة الدخل المالية`
+                ? `تقييد قيمة التالف/العجز (${format(Math.abs(financialImpact))}) كخسارة مخزنية في قائمة الدخل المالية`
                 : "تقييد هذا التالف/العجز تلقائياً كخسارة مخزنية في قائمة الدخل المالية"}
             </label>
           )}
@@ -330,7 +331,7 @@ export const StockAdjustmentModal: React.FC<Props> = ({
                 </div>
                 <div className="text-[10px] opacity-80">
                   {canViewCostAndProfit
-                    ? `محسوب على أساس التكلفة المرجحة (${product.weightedCostPrice.toFixed(2)} ر.س/علبة)`
+                    ? `محسوب على أساس التكلفة المرجحة (${format(product.weightedCostPrice)}/علبة)`
                     : "يُحتسب الأثر المالي تلقائياً في تقارير الإدارة دون عرض سعر التكلفة"}
                 </div>
               </div>
@@ -342,9 +343,8 @@ export const StockAdjustmentModal: React.FC<Props> = ({
                 <div className="text-[10px]">الأثر المالي بالتكلفة</div>
                 <div className="font-mono font-extrabold text-sm">
                   {financialImpact > 0
-                    ? `+${financialImpact.toFixed(2)}`
-                    : financialImpact.toFixed(2)}{" "}
-                  ر.س
+                    ? `+${format(financialImpact)}`
+                    : format(financialImpact)}
                 </div>
               </div>
             )}

@@ -1,5 +1,6 @@
 import React from "react";
 import { ProductEntity } from "../../../domain/entities";
+import { useCurrency } from "../../hooks/useCurrency";
 import { Layers, Check } from "lucide-react";
 
 interface Props {
@@ -15,6 +16,7 @@ export const AlternativesModal: React.FC<Props> = ({
   onClose,
   onSelectAlternative,
 }) => {
+  const { format } = useCurrency();
   if (!targetProduct) return null;
 
   return (
@@ -64,7 +66,7 @@ export const AlternativesModal: React.FC<Props> = ({
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="font-mono font-bold text-emerald-400 ml-2">
-                    {alt.packPrice.toFixed(2)} ر.س
+                    {format(alt.packPrice)}
                   </span>
                   <button
                     onClick={() => {

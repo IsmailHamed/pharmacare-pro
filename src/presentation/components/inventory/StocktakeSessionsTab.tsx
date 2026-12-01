@@ -16,6 +16,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { usePosStore } from "../../../application/store/usePosStore";
+import { useCurrency } from "../../hooks/useCurrency";
 import {
   ProductEntity,
   STOCKTAKE_SCOPE_LABELS,
@@ -70,7 +71,7 @@ const StocktakeItemRow: React.FC<StocktakeItemRowProps> = ({
   );
   const [saving, setSaving] = useState(false);
   const packsInputRef = useRef<HTMLInputElement>(null);
-
+  const { format } = useCurrency();
   useEffect(() => {
     setPacksInput(item.countedPacks !== null ? String(item.countedPacks) : "");
     setStripsInput(
@@ -266,7 +267,7 @@ const StocktakeItemRow: React.FC<StocktakeItemRowProps> = ({
                 }`}
               >
                 {item.varianceValue > 0 ? "+" : ""}
-                {item.varianceValue.toFixed(2)} ر.س
+                {format(item.varianceValue)}
               </div>
             )}
           </div>
@@ -317,7 +318,7 @@ export const StocktakeSessionsTab: React.FC = () => {
   const canViewCost = usePosStore(
     (s) => s.currentUser?.permissions.canViewCostAndProfit ?? false,
   );
-
+  const { format } = useCurrency();
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
     null,
   );
@@ -653,7 +654,7 @@ export const StocktakeSessionsTab: React.FC = () => {
                   إجمالي العجز (بالتكلفة)
                 </div>
                 <div className="text-lg font-bold font-mono text-rose-400 mt-1">
-                  -{activeSession.totalShortageValue.toFixed(2)} ر.س
+                  -{format(activeSession.totalShortageValue)}
                 </div>
                 <div className="text-[10px] text-slate-500 mt-1">
                   يُقيّد كخسارة جردية عند التفعيل
@@ -665,11 +666,11 @@ export const StocktakeSessionsTab: React.FC = () => {
                   الزيادة / صافي الفارق
                 </div>
                 <div className="text-lg font-bold font-mono text-emerald-400 mt-1">
-                  +{activeSession.totalSurplusValue.toFixed(2)} ر.س
+                  +{format(activeSession.totalSurplusValue)}
                 </div>
                 <div className="text-[10px] text-slate-400 font-mono mt-1">
                   الصافي: {activeSession.netVarianceValue > 0 ? "+" : ""}
-                  {activeSession.netVarianceValue.toFixed(2)} ر.س
+                  {format(activeSession.netVarianceValue)}
                 </div>
               </div>
             </>
@@ -714,7 +715,7 @@ export const StocktakeSessionsTab: React.FC = () => {
                 الخصم من نقد درج الكاشير)
                 {canViewCost && activeSession.totalShortageValue > 0 && (
                   <strong className="text-rose-300 font-mono mr-1">
-                    ({activeSession.totalShortageValue.toFixed(2)} ر.س)
+                    ({format(activeSession.totalShortageValue)})
                   </strong>
                 )}
               </span>
@@ -1144,11 +1145,11 @@ export const StocktakeSessionsTab: React.FC = () => {
                       <span className="font-mono">
                         العجز:{" "}
                         <strong className="text-rose-400">
-                          -{session.totalShortageValue.toFixed(2)}
+                          -{format(session.totalShortageValue)}
                         </strong>{" "}
                         | الزيادة:{" "}
                         <strong className="text-emerald-400">
-                          +{session.totalSurplusValue.toFixed(2)}
+                          +{format(session.totalSurplusValue)}
                         </strong>
                       </span>
                     )}

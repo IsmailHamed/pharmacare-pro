@@ -1,5 +1,6 @@
 import React, { useEffect } from "react";
 import { usePosStore } from "../../../application/store/usePosStore";
+import { useCurrency } from "../../hooks/useCurrency";
 import { Printer, X, Receipt, CheckCircle2 } from "lucide-react";
 
 export interface LedgerVoucherReceiptData {
@@ -36,7 +37,7 @@ export const LedgerVoucherReceiptModal: React.FC<Props> = ({
   onClose,
 }) => {
   const settings = usePosStore((s) => s.settings);
-
+  const { format } = useCurrency();
   useEffect(() => {
     if (!voucher) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -115,16 +116,16 @@ export const LedgerVoucherReceiptModal: React.FC<Props> = ({
   }
   <div class="amount-box">
     <div>المبلغ المسدد</div>
-    <div class="amount-val mono">${voucher.amount.toFixed(2)} ر.س</div>
-  </div>
+    <div class="amount-val mono">${escapeHtml(format(voucher.amount))}</div>
+    </div>
   ${
     voucher.previousBalance !== undefined
-      ? `<div class="row"><span>الرصيد السابق:</span><span class="mono">${voucher.previousBalance.toFixed(2)} ر.س</span></div>`
+      ? `<div class="row"><span>الرصيد السابق:</span><span class="mono">${escapeHtml(format(voucher.previousBalance))}</span></div>`
       : ""
   }
   ${
     voucher.remainingBalance !== undefined
-      ? `<div class="row bold"><span>الرصيد المتبقي الحالي:</span><span class="mono">${voucher.remainingBalance.toFixed(2)} ر.س</span></div>`
+      ? `<div class="row bold"><span>الرصيد المتبقي الحالي:</span><span class="mono">${escapeHtml(format(voucher.remainingBalance))}</span></div>`
       : ""
   }
   ${
@@ -238,7 +239,7 @@ export const LedgerVoucherReceiptModal: React.FC<Props> = ({
             <div className="border-2 border-slate-900 rounded-lg p-2.5 text-center bg-slate-50">
               <div className="text-[10px] text-slate-600">المبلغ المسدد</div>
               <div className="font-mono font-black text-lg text-slate-950">
-                {voucher.amount.toFixed(2)} ر.س
+                {format(voucher.amount)}
               </div>
             </div>
 
@@ -249,7 +250,7 @@ export const LedgerVoucherReceiptModal: React.FC<Props> = ({
                   <div className="flex justify-between">
                     <span className="text-slate-600">الرصيد السابق:</span>
                     <span className="font-mono">
-                      {voucher.previousBalance.toFixed(2)} ر.س
+                      {format(voucher.previousBalance)}
                     </span>
                   </div>
                 )}
@@ -257,7 +258,7 @@ export const LedgerVoucherReceiptModal: React.FC<Props> = ({
                   <div className="flex justify-between font-extrabold text-slate-950">
                     <span>الرصيد المتبقي الحالي:</span>
                     <span className="font-mono">
-                      {voucher.remainingBalance.toFixed(2)} ر.س
+                      {format(voucher.remainingBalance)}
                     </span>
                   </div>
                 )}

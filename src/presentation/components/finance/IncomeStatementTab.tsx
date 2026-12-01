@@ -1,5 +1,6 @@
 import React, { useMemo } from "react";
 import { CashExpenseEntity } from "../../../domain/entities";
+import { useCurrency } from "../../hooks/useCurrency";
 import {
   TrendingUp,
   TrendingDown,
@@ -39,6 +40,7 @@ export const IncomeStatementTab: React.FC<Props> = ({
   incomeStatement,
   expenses,
 }) => {
+  const { currencySymbol, format } = useCurrency();
   const {
     grossSales,
     totalReturns,
@@ -110,8 +112,12 @@ export const IncomeStatementTab: React.FC<Props> = ({
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
           <div className="text-[11px] text-slate-400">صافي المبيعات</div>
           <div className="font-mono font-extrabold text-xl text-white mt-1">
-            {netRevenue.toFixed(2)}{" "}
-            <span className="text-xs font-normal text-slate-400">ر.س</span>
+            {netRevenue.toFixed(2)}
+            {currencySymbol && (
+              <span className="text-xs font-normal text-slate-400 mr-1">
+                {currencySymbol}
+              </span>
+            )}
           </div>
           <div className="text-[10px] text-slate-500 mt-1 font-mono">
             نسبة المرتجعات: {returnRatePercent.toFixed(1)}%
@@ -123,8 +129,12 @@ export const IncomeStatementTab: React.FC<Props> = ({
             مجمل الربح (Gross Profit)
           </div>
           <div className="font-mono font-extrabold text-xl text-sky-400 mt-1">
-            {grossProfit.toFixed(2)}{" "}
-            <span className="text-xs font-normal text-slate-400">ر.س</span>
+            {grossProfit.toFixed(2)}
+            {currencySymbol && (
+              <span className="text-xs font-normal text-slate-400 mr-1">
+                {currencySymbol}
+              </span>
+            )}
           </div>
           <div className="text-[10px] text-sky-300/80 mt-1 font-mono">
             هامش مجمل الربح: {grossMarginPercent.toFixed(1)}%
@@ -136,8 +146,12 @@ export const IncomeStatementTab: React.FC<Props> = ({
             إجمالي المصاريف والتوالف
           </div>
           <div className="font-mono font-extrabold text-xl text-rose-400 mt-1">
-            -{totalExpenses.toFixed(2)}{" "}
-            <span className="text-xs font-normal text-slate-400">ر.س</span>
+            -{totalExpenses.toFixed(2)}
+            {currencySymbol && (
+              <span className="text-xs font-normal text-slate-400 mr-1">
+                {currencySymbol}
+              </span>
+            )}
           </div>
           <div className="text-[10px] text-slate-400 mt-1 font-mono">
             تشغيلي: {expenseBreakdown.operationalTotal.toFixed(2)} • توالف:{" "}
@@ -169,8 +183,11 @@ export const IncomeStatementTab: React.FC<Props> = ({
               isProfitable ? "text-emerald-400" : "text-rose-400"
             }`}
           >
-            {netOperatingProfit.toFixed(2)}{" "}
-            <span className="text-xs font-normal opacity-75">ر.س</span>
+            {currencySymbol && (
+              <span className="text-xs font-normal opacity-75 mr-1">
+                {currencySymbol}
+              </span>
+            )}
           </div>
           <div
             className={`text-[10px] mt-1 font-mono ${
@@ -196,7 +213,7 @@ export const IncomeStatementTab: React.FC<Props> = ({
               إجمالي المبيعات (Gross Sales):
             </span>
             <span className="font-mono font-bold text-white">
-              {grossSales.toFixed(2)} ر.س
+              {format(grossSales)}
             </span>
           </div>
 
@@ -205,7 +222,7 @@ export const IncomeStatementTab: React.FC<Props> = ({
               (-) إجمالي المرتجعات (Returns):
             </span>
             <span className="font-mono font-bold text-rose-400">
-              -{totalReturns.toFixed(2)} ر.س
+              -{format(totalReturns)}
             </span>
           </div>
 
@@ -214,7 +231,7 @@ export const IncomeStatementTab: React.FC<Props> = ({
               (=) صافي المبيعات (Net Revenue):
             </span>
             <span className="font-mono font-bold text-white">
-              {netRevenue.toFixed(2)} ر.س
+              {format(netRevenue)}
             </span>
           </div>
 
@@ -223,7 +240,7 @@ export const IncomeStatementTab: React.FC<Props> = ({
               (-) تكلفة البضاعة المباعة (COGS):
             </span>
             <span className="font-mono font-bold text-amber-400">
-              -{netCogs.toFixed(2)} ر.س
+              -{format(netCogs)}
             </span>
           </div>
 
@@ -232,7 +249,7 @@ export const IncomeStatementTab: React.FC<Props> = ({
               (=) مجمل الربح التشغيلي (Gross Profit):
             </span>
             <span className="font-mono font-bold text-sky-400">
-              {grossProfit.toFixed(2)} ر.س
+              {format(grossProfit)}
             </span>
           </div>
 
@@ -241,7 +258,7 @@ export const IncomeStatementTab: React.FC<Props> = ({
               (-) المصاريف التشغيلية والنثرية:
             </span>
             <span className="font-mono font-bold text-rose-400">
-              -{expenseBreakdown.operationalTotal.toFixed(2)} ر.س
+              -{format(expenseBreakdown.operationalTotal)}
             </span>
           </div>
 
@@ -252,7 +269,7 @@ export const IncomeStatementTab: React.FC<Props> = ({
                 (-) خسائر التوالف والفروقات الجردية:
               </span>
               <span className="font-mono font-bold text-rose-400">
-                -{expenseBreakdown.inventoryLossTotal.toFixed(2)} ر.س
+                -{format(expenseBreakdown.inventoryLossTotal)}
               </span>
             </div>
           )}
@@ -276,7 +293,7 @@ export const IncomeStatementTab: React.FC<Props> = ({
                 isProfitable ? "text-emerald-400" : "text-rose-400"
               }`}
             >
-              {netOperatingProfit.toFixed(2)} ر.س
+              {format(netOperatingProfit)}
             </span>
           </div>
         </div>
@@ -324,7 +341,7 @@ export const IncomeStatementTab: React.FC<Props> = ({
                       </div>
                       <div className="font-mono text-left">
                         <span className="font-bold text-rose-400">
-                          -{item.amount.toFixed(2)} ر.س
+                          -{format(item.amount)}
                         </span>
                         <span className="text-[10px] text-slate-500 mr-1.5">
                           ({sharePercent.toFixed(1)}%)

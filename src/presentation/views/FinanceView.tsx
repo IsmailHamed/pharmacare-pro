@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { usePosStore } from "../../application/store/usePosStore";
+import { useCurrency } from "../hooks/useCurrency";
 import { PartyAccountSummary } from "../../domain/entities";
 import { resolveInvoicePaymentBreakdown } from "../../domain/entities/Invoice";
 import { ShiftZReportCard } from "../components/finance/ShiftZReportCard";
@@ -25,6 +26,7 @@ import {
 type FinanceSubTab = "shift" | "ledger" | "archive" | "invoices" | "income";
 
 export const FinanceView: React.FC = () => {
+  const { format } = useCurrency();
   // التحقق من صلاحية المستخدم الحالي للاطلاع على التكلفة وصافي الربح (القيمة الافتراضية الآمنة: false)
   const canViewCostAndProfit = usePosStore(
     (s) => s.currentUser?.permissions.canViewCostAndProfit ?? false,
@@ -261,7 +263,7 @@ export const FinanceView: React.FC = () => {
               <div className="text-xs text-white mt-0.5">
                 النقد المتوقع بالدرج:{" "}
                 <b className="font-mono text-amber-400">
-                  {openShift.expectedDrawerCash.toFixed(2)} ر.س
+                  {format(openShift.expectedDrawerCash)}
                 </b>
               </div>
             </div>

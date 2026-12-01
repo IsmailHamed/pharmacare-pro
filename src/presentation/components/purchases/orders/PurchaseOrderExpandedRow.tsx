@@ -6,6 +6,7 @@ import {
   PurchaseOrderEntity,
 } from "../../../../domain/entities";
 import { ProductQuickPicker } from "../../common/ProductQuickPicker";
+import { useCurrency } from "../../../hooks/useCurrency";
 import { DISPATCH_CHANNEL_LABELS } from "./purchaseOrders.config";
 import {
   Check,
@@ -53,7 +54,7 @@ export const PurchaseOrderExpandedRow: React.FC<Props> = ({
   const updatePurchaseOrderItems = usePosStore(
     (s) => s.updatePurchaseOrderItems,
   );
-
+  const { format } = useCurrency();
   // حالة تعديل بنود وملاحظات أمر الشراء + الأصناف الحرة المضافة للمسودة (متاحة لـ DRAFT فقط)
   const [draftQtyMap, setDraftQtyMap] = useState<Record<string, number>>({});
   const [draftAddedItems, setDraftAddedItems] = useState<
@@ -319,7 +320,7 @@ export const PurchaseOrderExpandedRow: React.FC<Props> = ({
                               {unitCost.toFixed(2)}
                             </td>
                             <td className="py-2 px-3 text-left font-mono font-bold text-amber-300">
-                              {lineEst.toFixed(2)} ر.س
+                              {format(lineEst)}
                             </td>
                           </>
                         )}
@@ -401,7 +402,7 @@ export const PurchaseOrderExpandedRow: React.FC<Props> = ({
                             {item.estimatedUnitCost.toFixed(2)}
                           </td>
                           <td className="py-2 px-3 text-left font-mono font-bold text-amber-300">
-                            {lineEst.toFixed(2)} ر.س
+                            {format(lineEst)}
                           </td>
                         </>
                       )}
