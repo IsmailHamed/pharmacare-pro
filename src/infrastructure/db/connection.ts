@@ -15,6 +15,7 @@ export const isTauriDesktop = (): boolean => {
 // إنشاء الجداول تلقائياً وتفعيل WAL Mode عند الإقلاع بما يطابق schema.ts
 const bootstrapSQLiteTables = async (db: Database) => {
   await db.execute("PRAGMA journal_mode = WAL;");
+  await db.execute("PRAGMA busy_timeout = 5000;");
   await db.execute("PRAGMA synchronous = NORMAL;");
   await db.execute("PRAGMA foreign_keys = ON;");
 

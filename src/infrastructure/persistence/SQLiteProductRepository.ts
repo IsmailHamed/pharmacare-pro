@@ -324,8 +324,7 @@ export class SQLiteProductRepository implements IProductRepository {
 
     // 2. التنفيذ داخل Transaction واحدة في SQLite باستخدام ON CONFLICT(barcode) لتفادي حذف الدفعات عبر CASCADE
     if (isTauriDesktop() && sqliteRaw) {
-      await sqliteRaw.execute("BEGIN TRANSACTION;");
-      try {
+     
         for (const { product, replaceBatches } of resolvedForSQLite) {
           await sqliteRaw.execute(
             `INSERT INTO products (
@@ -387,11 +386,7 @@ export class SQLiteProductRepository implements IProductRepository {
             }
           }
         }
-        await sqliteRaw.execute("COMMIT;");
-      } catch (err) {
-        await sqliteRaw.execute("ROLLBACK;");
-        throw err;
-      }
+     
     }
 
     // 3. تسجيل عنصر مزامنة مجمع واحد وحفظه في جدول sync_queue بقاعدة SQLite
