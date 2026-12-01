@@ -127,3 +127,22 @@ fn main() {
         .run(tauri::generate_context!())
         .expect("error while running PharmaCare Pro desktop application");
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_list_system_printers_returns_ok() {
+        let result = tauri::async_runtime::block_on(list_system_printers());
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_silent_print_skips_virtual_pdf_printer_safely() {
+        let result = tauri::async_runtime::block_on(print_thermal_receipt_silent(
+            "Microsoft Print to PDF".to_string(),
+            "Test Receipt".to_string(),
+        ));
+        assert!(result.is_ok());
+    }
+}

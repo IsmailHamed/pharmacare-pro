@@ -15,6 +15,7 @@ export const isTauriDesktop = (): boolean => {
 // إنشاء الجداول تلقائياً وتفعيل WAL Mode عند الإقلاع بما يطابق schema.ts
 const bootstrapSQLiteTables = async (db: Database) => {
   await db.execute("PRAGMA journal_mode = WAL;");
+  await db.execute("PRAGMA busy_timeout = 5000;");
   await db.execute("PRAGMA synchronous = NORMAL;");
   await db.execute("PRAGMA foreign_keys = ON;");
 
@@ -67,11 +68,9 @@ const bootstrapSQLiteTables = async (db: Database) => {
       performed_by_user_id TEXT,
       performed_by_name TEXT,
       return_source_invoice_id TEXT,
-<<<<<<< HEAD
-=======
+      HEAD
       cash_paid_amount REAL,
       credit_amount REAL,
->>>>>>> 2cecc20 (feat: finalize offline  desktop build, fix SQLite/print, and add checkout tests)
       branch_id TEXT DEFAULT 'MAIN_BRANCH' NOT NULL
     );
   `);
