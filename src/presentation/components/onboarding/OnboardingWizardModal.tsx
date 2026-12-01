@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { usePosStore } from "../../../application/store/usePosStore";
-import { CurrencyRoundingMode } from "../../../domain/entities";
 import {
   ROLE_DEFAULT_PERMISSIONS,
   UserEntity,
@@ -43,21 +42,6 @@ interface BarcodeTestResult {
   recommendedIntervalMs: number;
 }
 
-const CURRENCY_ROUNDING_OPTIONS: {
-  value: CurrencyRoundingMode;
-  label: string;
-}[] = [
-  { value: "EXACT_2_DECIMALS", label: "دقيق حتى خانتين عشريتين (0.01)" },
-  { value: "NEAREST_0_25", label: "تقريب لأقرب ربع (0.25)" },
-  { value: "NEAREST_0_50", label: "تقريب لأقرب نصف (0.50)" },
-  { value: "NEAREST_1", label: "تقريب لأقرب عدد صحيح (1)" },
-  { value: "NEAREST_5", label: "تقريب لأقرب 5" },
-  { value: "NEAREST_10", label: "تقريب لأقرب 10" },
-  { value: "NEAREST_50", label: "تقريب لأقرب 50" },
-  { value: "NEAREST_100", label: "تقريب لأقرب 100" },
-  { value: "NEAREST_500", label: "تقريب لأقرب 500" },
-];
-
 const QUICK_CURRENCY_SYMBOLS = ["ل.س", "ر.س", "د.أ", "ج.م", "$", "€"];
 
 export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
@@ -89,7 +73,7 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // حقول الخطوة الأولى: هوية الصيدلية والعملة والتقريب
+  // حقول الخطوة الأولى: هوية الصيدلية والعملة
   const [pharmacyName, setPharmacyName] = useState(settings.pharmacyName);
   const [phone, setPhone] = useState(settings.phone);
   const [address, setAddress] = useState(settings.address);
@@ -98,10 +82,6 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
   const [currencySymbol, setCurrencySymbol] = useState(
     settings.currencySymbol || "",
   );
-  const [currencyRoundingMode, setCurrencyRoundingMode] =
-    useState<CurrencyRoundingMode>(
-      settings.currencyRoundingMode || "EXACT_2_DECIMALS",
-    );
 
   // حقول الخطوة الثانية: الطابعة الحرارية واختبارها + قارئ الباركود + النسخ الاحتياطي التلقائي
   const [thermalPrinterName, setThermalPrinterName] = useState(
@@ -342,7 +322,6 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
         taxNumber: taxNumber.trim(),
         receiptFooter: receiptFooter.trim(),
         currencySymbol: currencySymbol.trim(),
-        currencyRoundingMode,
         thermalPrinterName: thermalPrinterName.trim() || "POS-80-Series",
         scannerMaxIntervalMs: Math.max(
           20,
@@ -458,8 +437,7 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
               {errorMsg}
             </div>
           )}
-
-          {/* الخطوة 1: بيانات الصيدلية الأساسية وإعدادات العملة والتقريب */}
+          {/* الخطوة 1: بيانات الصيدلية الأساسية وإعدادات العملة */}
           {step === 1 && (
             <div className="space-y-3.5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -514,13 +492,12 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
                   />
                 </div>
               </div>
-
-              {/* قسم رمز العملة وطريقة التقريب المالي */}
+              {/* قسم رمز العملة */}
               <div className="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
                 <div className="font-bold text-emerald-400 flex items-center gap-1.5">
-                  <Coins className="w-4 h-4" /> رمز العملة وطريقة التقريب المالي
+                  <Coins className="w-4 h-4" /> رمز العملة
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
                   <div>
                     <label className="block text-slate-400 mb-1 text-[11px]">
                       رمز العملة على الإيصالات والتقارير
@@ -533,47 +510,26 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
                       placeholder="مثال: ل.س أو ر.س أو $"
                       className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-white focus:border-emerald-500 focus:outline-none"
                     />
-                    <div className="flex items-center gap-1 flex-wrap mt-1.5">
-                      {QUICK_CURRENCY_SYMBOLS.map((sym) => (
-                        <button
-                          key={sym}
-                          type="button"
-                          onClick={() => setCurrencySymbol(sym)}
-                          className={`px-2 py-0.5 rounded border text-[10px] font-bold transition ${
-                            currencySymbol === sym
-                              ? "bg-emerald-600/25 border-emerald-500 text-emerald-300"
-                              : "bg-slate-900 border-slate-700 text-slate-400 hover:text-white"
-                          }`}
-                        >
-                          {sym}
-                        </button>
-                      ))}
-                    </div>
                   </div>
 
-                  <div>
-                    <label className="block text-slate-400 mb-1 text-[11px]">
-                      طريقة تقريب المبالغ الإجمالية
-                    </label>
-                    <select
-                      value={currencyRoundingMode}
-                      onChange={(e) =>
-                        setCurrencyRoundingMode(
-                          e.target.value as CurrencyRoundingMode,
-                        )
-                      }
-                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-white focus:border-emerald-500 focus:outline-none"
-                    >
-                      {CURRENCY_ROUNDING_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
+                  <div className="flex items-center gap-1.5 flex-wrap pb-0.5">
+                    {QUICK_CURRENCY_SYMBOLS.map((sym) => (
+                      <button
+                        key={sym}
+                        type="button"
+                        onClick={() => setCurrencySymbol(sym)}
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition ${
+                          currencySymbol === sym
+                            ? "bg-emerald-600/25 border-emerald-500 text-emerald-300"
+                            : "bg-slate-900 border-slate-700 text-slate-400 hover:text-white"
+                        }`}
+                      >
+                        {sym}
+                      </button>
+                    ))}
                   </div>
                 </div>
               </div>
-
               <div>
                 <label className="block text-slate-400 mb-1 font-bold">
                   عبارة تذييل الإيصال الحراري

@@ -1,22 +1,7 @@
-import {
-  CurrencyRoundingMode,
-  PharmacySettingsEntity,
-} from "../../domain/entities";
+import { PharmacySettingsEntity } from "../../domain/entities";
 import { isTauriDesktop, sqliteRaw } from "../db/connection";
 
 const SETTINGS_STORAGE_KEY = "pharmacare_pro_settings_v1";
-
-const VALID_ROUNDING_MODES: readonly CurrencyRoundingMode[] = [
-  "EXACT_2_DECIMALS",
-  "NEAREST_0_25",
-  "NEAREST_0_50",
-  "NEAREST_1",
-  "NEAREST_5",
-  "NEAREST_10",
-  "NEAREST_50",
-  "NEAREST_100",
-  "NEAREST_500",
-];
 
 export const DEFAULT_PHARMACY_SETTINGS: PharmacySettingsEntity = {
   pharmacyName: "صيدلية فارماكير برو",
@@ -28,7 +13,6 @@ export const DEFAULT_PHARMACY_SETTINGS: PharmacySettingsEntity = {
   cloudSyncUrl: "http://localhost:4000",
   scannerMaxIntervalMs: 45,
   currencySymbol: "",
-  currencyRoundingMode: "EXACT_2_DECIMALS",
   onboardingCompleted: false,
   autoBackupEnabled: true,
   autoBackupOnShiftClose: true,
@@ -44,12 +28,6 @@ const normalizeSettings = (
     ...DEFAULT_PHARMACY_SETTINGS,
     ...settings,
   };
-
-  const resolvedRoundingMode: CurrencyRoundingMode =
-    merged.currencyRoundingMode &&
-    VALID_ROUNDING_MODES.includes(merged.currencyRoundingMode)
-      ? merged.currencyRoundingMode
-      : "EXACT_2_DECIMALS";
 
   return {
     pharmacyName:
@@ -69,7 +47,6 @@ const normalizeSettings = (
       Math.min(120, Number(merged.scannerMaxIntervalMs) || 45),
     ),
     currencySymbol: (merged.currencySymbol || "").trim().slice(0, 10),
-    currencyRoundingMode: resolvedRoundingMode,
     onboardingCompleted: Boolean(merged.onboardingCompleted),
     autoBackupEnabled: merged.autoBackupEnabled ?? true,
     autoBackupOnShiftClose: merged.autoBackupOnShiftClose ?? true,
