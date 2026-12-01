@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { usePosStore } from "../../../application/store/usePosStore";
+import { useCurrency } from "../../hooks/useCurrency";
 import {
   DEFAULT_PRINT_PREFERENCES,
   LABEL_SIZE_PRESETS,
@@ -21,6 +22,7 @@ interface Props {
 
 export const PrintTemplatesSection: React.FC<Props> = ({ onGoToIdentity }) => {
   const { settings, currentUser, setNotification } = usePosStore();
+  const { currencySymbol, format } = useCurrency();
   const canManage =
     currentUser?.permissions.canManageSettingsAndBackup ?? false;
 
@@ -87,7 +89,7 @@ export const PrintTemplatesSection: React.FC<Props> = ({ onGoToIdentity }) => {
       unitLabel: "علبة",
       barcodeValue: sampleBarcode,
       barcodePatternSource: sampleBarcode,
-      priceText: "السعر: 16.00 ر.س",
+      priceText: `السعر: ${format(16)}`,
       expiryDate: "2028-06",
       dosageText: "قرصان عند اللزوم كل 6 ساعات",
       copies: 1,
@@ -102,6 +104,7 @@ export const PrintTemplatesSection: React.FC<Props> = ({ onGoToIdentity }) => {
       phone: pharmacyPhone,
       cashierName,
       footerText: receiptFooter,
+      currencySymbol,
       config: prefs.receipt,
     });
     printHtmlDocument(html);
@@ -365,7 +368,9 @@ export const PrintTemplatesSection: React.FC<Props> = ({ onGoToIdentity }) => {
               )}
               {(prefs.label.showPrice || prefs.label.showExpiry) && (
                 <div className="w-full flex justify-between text-[6.2pt] font-bold border-t border-dashed border-slate-400 pt-[0.3mm]">
-                  <span>{prefs.label.showPrice ? "السعر: 16.00 ر.س" : ""}</span>
+                  <span>
+                    {prefs.label.showPrice ? `السعر: ${format(16)}` : ""}
+                  </span>
                   <span className="font-mono">
                     {prefs.label.showExpiry ? "EXP: 2028-06" : ""}
                   </span>
@@ -581,12 +586,12 @@ export const PrintTemplatesSection: React.FC<Props> = ({ onGoToIdentity }) => {
               {prefs.receipt.showItemDiscount && (
                 <div className="flex justify-between text-[0.85em] text-slate-600">
                   <span>الخصم (5%)</span>
-                  <span className="font-mono">-5.00 ر.س</span>
+                  <span className="font-mono">{format(-5)}</span>
                 </div>
               )}
               <div className="flex justify-between font-extrabold text-[1.08em]">
                 <span>الصافي للدفع</span>
-                <span className="font-mono">95.00 ر.س</span>
+                <span className="font-mono">{format(95)}</span>
               </div>
               {receiptFooter && (
                 <>

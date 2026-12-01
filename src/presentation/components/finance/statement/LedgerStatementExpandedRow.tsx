@@ -1,7 +1,7 @@
 import React from "react";
 import { StatementRow } from "./ledgerStatement.config";
 import { Pill } from "lucide-react";
-
+import { useCurrency } from "../../../hooks/useCurrency";
 interface Props {
   row: StatementRow;
 }
@@ -10,6 +10,7 @@ interface Props {
  * صف التفاصيل القابل للتوسيع: يعرض جدول الأدوية المصروفة أو المشتراة داخل الفاتورة
  */
 export const LedgerStatementExpandedRow: React.FC<Props> = ({ row }) => {
+  const { format } = useCurrency();
   if (!row.items || row.items.length === 0) return null;
 
   return (
@@ -75,7 +76,7 @@ export const LedgerStatementExpandedRow: React.FC<Props> = ({ row }) => {
                     {item.unitPrice.toFixed(2)}
                   </td>
                   <td className="py-1.5 px-3 text-left font-mono font-bold text-emerald-400">
-                    {item.lineTotal.toFixed(2)} ر.س
+                    {format(item.lineTotal)}
                   </td>
                 </tr>
               ))}

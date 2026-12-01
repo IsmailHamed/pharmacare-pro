@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { PurchaseInvoiceEntity } from "../../../domain/entities";
 import { usePosStore } from "../../../application/store/usePosStore";
+import { useCurrency } from "../../hooks/useCurrency";
 import {
   DEFAULT_DATE_RANGE,
   DateRangeValue,
@@ -56,7 +57,7 @@ export const PurchaseReportsTab: React.FC<Props> = ({ purchaseInvoices }) => {
   const settings = usePosStore((s) => s.settings);
   const suppliers = usePosStore((s) => s.suppliers);
   const setNotification = usePosStore((s) => s.setNotification);
-
+  const { currencySymbol, format } = useCurrency();
   const [searchQuery, setSearchQuery] = useState("");
   const [supplierFilter, setSupplierFilter] = useState("ALL");
   const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>("ALL");
@@ -204,6 +205,7 @@ export const PurchaseReportsTab: React.FC<Props> = ({ purchaseInvoices }) => {
       supplierFilter,
       pharmacyName: settings.pharmacyName,
       pharmacyPhone: settings.phone,
+      currencySymbol,
     });
   };
 
@@ -503,14 +505,14 @@ export const PurchaseReportsTab: React.FC<Props> = ({ purchaseInvoices }) => {
                 {columnsState.isVisible("totalBonusValue") && (
                   <td className="py-3 px-3 text-center font-mono font-bold text-emerald-400">
                     {inv.totalBonusValue > 0
-                      ? `+${inv.totalBonusValue.toFixed(2)} ر.س`
+                      ? `+${format(inv.totalBonusValue)}`
                       : "0.00"}
                   </td>
                 )}
 
                 {columnsState.isVisible("totalAmount") && (
                   <td className="py-3 px-3 text-center font-mono font-extrabold text-sm text-white">
-                    {inv.totalAmount.toFixed(2)} ر.س
+                    {format(inv.totalAmount)}
                   </td>
                 )}
 

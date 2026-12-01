@@ -1,3 +1,4 @@
+import { formatMoney } from "../currency";
 import { buildBarcodeSvgMarkup } from "./barcodeSvg";
 import { escapePrintHtml } from "./printRunner";
 import { InvoiceReceiptRenderInput, ThermalReceiptConfig } from "./types";
@@ -10,9 +11,17 @@ export function buildSampleReceiptHtml(params: {
   phone: string;
   cashierName: string;
   footerText?: string;
+  currencySymbol?: string;
   config: ThermalReceiptConfig;
 }): string {
-  const { pharmacyName, phone, cashierName, footerText, config } = params;
+  const {
+    pharmacyName,
+    phone,
+    cashierName,
+    footerText,
+    currencySymbol,
+    config,
+  } = params;
   const widthMm = config.paperWidthMm;
   const marginMm = Math.max(1, Math.min(8, config.marginMm));
   const scale = Math.max(0.85, Math.min(1.25, config.fontScale));
@@ -99,12 +108,12 @@ export function buildSampleReceiptHtml(params: {
   <div class="sep"></div>
   ${
     config.showItemDiscount
-      ? `<div class="row sub"><span>الخصم (5%):</span><span class="mono">-5.00 ر.س</span></div>`
+      ? `<div class="row sub"><span>الخصم (5%):</span><span class="mono">${escapePrintHtml(formatMoney(-5, currencySymbol))}</span></div>`
       : ""
   }
   <div class="row bold" style="font-size:${(9.8 * scale).toFixed(2)}pt;">
     <span>الصافي للدفع:</span>
-    <span class="mono">95.00 ر.س</span>
+    <span class="mono">${escapePrintHtml(formatMoney(95, currencySymbol))}</span>
   </div>
   ${
     footerText?.trim()
@@ -242,18 +251,18 @@ export function buildInvoiceReceiptHtml(
     }
     <div class="total-row">
       <span>الصافي النهائي:</span>
-      <span class="mono">${input.totalAmount.toFixed(2)} ر.س</span>
+      <span class="mono">${escapePrintHtml(formatMoney(input.totalAmount, input.currencySymbol))}</span>
     </div>
     ${
       showSplitBreakdown
         ? `<div class="row sub" style="margin-top:1mm;">
             <span>${isReturnReceipt ? "المسترد نقداً:" : "المدفوع نقداً:"}</span>
-            <b class="mono">${input.cashPaidAmount!.toFixed(2)} ر.س</b>
-          </div>
+            <b class="mono">${escapePrintHtml(formatMoney(input.cashPaidAmount!, input.currencySymbol))}</b>
+            </div>
           <div class="row sub">
             <span>${isReturnReceipt ? "المخصوم من الذمم:" : "المتبقي آجل (ذمم):"}</span>
-            <b class="mono">${input.creditAmount!.toFixed(2)} ر.س</b>
-          </div>`
+            <b class="mono">${escapePrintHtml(formatMoney(input.creditAmount!, input.currencySymbol))}</b>
+            </div>`
         : ""
     }
   </div>

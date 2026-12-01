@@ -44,12 +44,10 @@ export const INVOICE_COLUMNS: readonly TableColumnDef<InvoiceSortKey>[] = [
   { id: "itemsCount", label: "الأصناف" },
   { id: "totalAmount", label: "الصافي النهائي" },
 ];
-
-// أعمدة التصدير إلى Excel / CSV مرتبطة بمعرّفات الأعمدة لتصدير الحقول الظاهرة فقط
-export const INVOICE_EXPORT_COLUMNS: readonly TableExportColumn<
-  InvoiceEntity,
-  InvoiceSortKey
->[] = [
+// بناء أعمدة التصدير إلى Excel / CSV مع عكس رمز العملة في رؤوس الأعمدة المالية
+export const buildInvoiceExportColumns = (
+  currencySymbol: string,
+): readonly TableExportColumn<InvoiceEntity, InvoiceSortKey>[] => [
   { columnId: "createdAt", header: "رقم الفاتورة", getValue: (inv) => inv.id },
   {
     columnId: "createdAt",
@@ -68,13 +66,17 @@ export const INVOICE_EXPORT_COLUMNS: readonly TableExportColumn<
   },
   {
     columnId: "paymentMode",
-    header: "الجزء النقدي (ر.س)",
+    header: currencySymbol
+      ? `الجزء النقدي (${currencySymbol})`
+      : "الجزء النقدي",
     getValue: (inv) =>
       resolveInvoicePaymentBreakdown(inv).cashAmount.toFixed(2),
   },
   {
     columnId: "paymentMode",
-    header: "الجزء الآجل / الذمم (ر.س)",
+    header: currencySymbol
+      ? `الجزء الآجل / الذمم (${currencySymbol})`
+      : "الجزء الآجل / الذمم",
     getValue: (inv) =>
       resolveInvoicePaymentBreakdown(inv).creditAmount.toFixed(2),
   },
@@ -110,7 +112,9 @@ export const INVOICE_EXPORT_COLUMNS: readonly TableExportColumn<
   },
   {
     columnId: "totalAmount",
-    header: "الصافي النهائي (ر.س)",
+    header: currencySymbol
+      ? `الصافي النهائي (${currencySymbol})`
+      : "الصافي النهائي",
     getValue: (inv) =>
       `${inv.type === "RETURN" ? "-" : ""}${inv.totalAmount.toFixed(2)}`,
   },

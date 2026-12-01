@@ -13,6 +13,7 @@ import {
 import { AddPurchaseWithBonusUseCase } from "../../use-cases/AddPurchaseWithBonus";
 import { CreatePurchaseReturnUseCase } from "../../use-cases/CreatePurchaseReturnUseCase";
 import { CompleteStocktakeSessionUseCase } from "../../use-cases/CompleteStocktakeSessionUseCase";
+import { formatMoney } from "../../../domain/utils/currency";
 import { CURRENT_BRANCH_ID } from "../../../infrastructure/db/database";
 import {
   PosState,
@@ -260,13 +261,14 @@ export const createInventoryPurchaseSlice: PosSlice<InventoryPurchaseSlice> = (
       );
 
       await get().loadInitialData();
+      const currencySymbol = get().settings.currencySymbol;
       set({
         notification: {
           type: "success",
           message:
             settlementMode === "CASH_REFUND"
-              ? `تم اعتماد مرتجع المشتريات (${savedReturn.id}) وإضافة ${savedReturn.totalAmount.toFixed(2)} ر.س نقداً إلى درج الوردية.`
-              : `تم اعتماد إشعار الدائن (${savedReturn.id}) وخصم ${savedReturn.totalAmount.toFixed(2)} ر.س من ذمة (${savedReturn.supplierName}).`,
+              ? `تم اعتماد مرتجع المشتريات (${savedReturn.id}) وإضافة ${formatMoney(savedReturn.totalAmount, currencySymbol)} نقداً إلى درج الوردية.`
+              : `تم اعتماد إشعار الدائن (${savedReturn.id}) وخصم ${formatMoney(savedReturn.totalAmount, currencySymbol)} من ذمة (${savedReturn.supplierName}).`,
         },
       });
       return savedReturn;
@@ -968,13 +970,13 @@ export const createInventoryPurchaseSlice: PosSlice<InventoryPurchaseSlice> = (
         });
 
       await get().loadInitialData();
-
+      const currencySymbol = get().settings.currencySymbol;
       set({
         notification: {
           type: recordedLossAmount > 0 ? "warning" : "success",
           message:
             recordedLossAmount > 0
-              ? `تم اعتماد جلسة الجرد (${session.id}) وتسوية (${adjustedProductsCount}) صنف — وتقييد عجز بقيمة ${recordedLossAmount.toFixed(2)} ر.س في قائمة الدخل.`
+              ? `تم اعتماد جلسة الجرد (${session.id}) وتسوية (${adjustedProductsCount}) صنف — وتقييد عجز بقيمة ${formatMoney(recordedLossAmount, currencySymbol)} في قائمة الدخل.`
               : `تم اعتماد جلسة الجرد (${session.id}) وتسوية (${adjustedProductsCount}) صنف بنجاح.`,
         },
       });

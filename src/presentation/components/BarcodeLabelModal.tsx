@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ProductEntity } from "../../domain/entities";
 import { usePosStore } from "../../application/store/usePosStore";
+import { useCurrency } from "../hooks/useCurrency";
 import {
   LABEL_SIZE_PRESETS,
   ThermalLabelConfig,
@@ -30,7 +31,7 @@ const MM_TO_PX = 3.7795275591;
 
 export const BarcodeLabelModal: React.FC<Props> = ({ product, onClose }) => {
   const settings = usePosStore((s) => s.settings);
-
+  const { format } = useCurrency();
   const [unitType, setUnitType] = useState<"pack" | "strip">("pack");
   const [copies, setCopies] = useState<number>(1);
   const [selectedBatchIdx, setSelectedBatchIdx] = useState<number>(0);
@@ -121,7 +122,7 @@ export const BarcodeLabelModal: React.FC<Props> = ({ product, onClose }) => {
   const totalUnitsWidth = pattern.reduce((acc, w) => acc + w, 0);
   const pharmacyName = settings.pharmacyName?.trim() || "صيدلية فارماكير برو";
   const unitLabel = unitType === "pack" ? "علبة" : "شريط فرط";
-  const priceText = `السعر: ${displayPrice.toFixed(2)} ر.س`;
+  const priceText = `السعر: ${format(displayPrice)}`;
 
   const safeWidthMm = Math.max(20, Math.min(100, labelConfig.widthMm));
   const safeHeightMm = Math.max(15, Math.min(80, labelConfig.heightMm));
@@ -192,12 +193,12 @@ export const BarcodeLabelModal: React.FC<Props> = ({ product, onClose }) => {
                   className="w-full bg-slate-800 border border-slate-700 rounded-lg p-2 text-white outline-none focus:border-emerald-500"
                 >
                   <option value="pack">
-                    علبة كاملة ({product.packPrice.toFixed(2)})
+                    علبة كاملة ({format(product.packPrice)})
                   </option>
                   {product.stripsPerPack > 1 && (
                     <option value="strip">
                       شريط فرط (
-                      {(product.packPrice / product.stripsPerPack).toFixed(2)})
+                      {format(product.packPrice / product.stripsPerPack)})
                     </option>
                   )}
                 </select>

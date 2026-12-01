@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo } from "react";
 import { ProductEntity } from "../../../domain/entities";
 import { usePosStore } from "../../../application/store/usePosStore";
+import { useCurrency } from "../../hooks/useCurrency";
 import {
   X,
   Package,
@@ -49,7 +50,7 @@ export const ProductDetailsModal: React.FC<Props> = ({
   const canAdjustStock = usePosStore(
     (s) => s.currentUser?.permissions.canAdjustStock ?? false,
   );
-
+  const { format } = useCurrency();
   // إغلاق النافذة بزر Escape فقط في حال عدم وجود نافذة فرعية مفتوحة فوقها
   useEffect(() => {
     if (!product || isChildModalOpen) return;
@@ -211,11 +212,11 @@ export const ProductDetailsModal: React.FC<Props> = ({
                 سعر البيع للجمهور
               </div>
               <div className="font-mono font-extrabold text-sm text-emerald-400 mt-0.5">
-                {product.packPrice.toFixed(2)} ر.س
+                {format(product.packPrice)}
               </div>
               <div className="text-[10px] text-slate-500 mt-0.5">
                 {stripsPerPack > 1
-                  ? `سعر الشريط: ${stripPrice.toFixed(2)} ر.س`
+                  ? `سعر الشريط: ${format(stripPrice)}`
                   : "وحدة بيع غير مجزأة"}
               </div>
             </div>
@@ -227,7 +228,7 @@ export const ProductDetailsModal: React.FC<Props> = ({
                     التكلفة المرجحة والهامش
                   </div>
                   <div className="font-mono font-extrabold text-sm text-amber-400 mt-0.5">
-                    {product.weightedCostPrice.toFixed(2)} ر.س
+                    {format(product.weightedCostPrice)}
                   </div>
                   <div className="text-[10px] text-sky-400 font-mono mt-0.5">
                     هامش الربح: {profitMarginPercent}%
@@ -239,7 +240,7 @@ export const ProductDetailsModal: React.FC<Props> = ({
                     قيمة المخزون بالتكلفة
                   </div>
                   <div className="font-mono font-extrabold text-sm text-purple-300 mt-0.5">
-                    {totalStockValueAtCost.toFixed(2)} ر.س
+                    {format(totalStockValueAtCost)}
                   </div>
                   <div className="text-[10px] text-slate-500 mt-0.5">
                     عدد التشغيلات: {sortedBatches.length}

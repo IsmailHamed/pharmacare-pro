@@ -5,7 +5,7 @@ import {
   UserRole,
 } from "../../../domain/entities";
 import { Lock, PlayCircle, UserCheck } from "lucide-react";
-
+import { useCurrency } from "../../hooks/useCurrency";
 const ROLE_LABELS: Record<UserRole, string> = {
   ADMIN: "مدير النظام",
   PHARMACIST: "صيدلي",
@@ -32,6 +32,7 @@ export const ShiftLockOverlay: React.FC<Props> = ({
   onShiftOpenedFocus,
 }) => {
   const [quickOpeningCash, setQuickOpeningCash] = useState<string>("500");
+  const { format } = useCurrency();
   const [isOpeningShift, setIsOpeningShift] = useState(false);
 
   useEffect(() => {
@@ -117,7 +118,7 @@ export const ShiftLockOverlay: React.FC<Props> = ({
             <p className="text-[10.5px] text-slate-400 mt-1 font-mono">
               العهدة المرحلة من آخر وردية ({lastClosedShift.id}):{" "}
               <b className="text-emerald-400">
-                {(lastClosedShift.nextShiftFloat ?? 0).toFixed(2)} ر.س
+                {format(lastClosedShift.nextShiftFloat ?? 0)}
               </b>
             </p>
           )}

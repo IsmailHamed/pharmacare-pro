@@ -46,7 +46,7 @@ import {
   HandCoins,
   Users,
 } from "lucide-react";
-
+import { useCurrency } from "../../hooks/useCurrency";
 interface Props {
   customerAccounts: PartyAccountSummary[];
   supplierAccounts: PartyAccountSummary[];
@@ -86,7 +86,7 @@ export const LedgerAccountsSection: React.FC<Props> = ({
   const storeCanViewCost = usePosStore(
     (s) => s.currentUser?.permissions.canViewCostAndProfit ?? false,
   );
-
+  const { format } = useCurrency();
   const resolvedInvoices = invoices ?? storeInvoices;
   const resolvedPurchaseInvoices = purchaseInvoices ?? storePurchaseInvoices;
   const resolvedLedgerPayments = ledgerPayments ?? storeLedgerPayments ?? [];
@@ -601,13 +601,13 @@ export const LedgerAccountsSection: React.FC<Props> = ({
 
                 {columnsState.isVisible("totalCreditAmount") && (
                   <td className="py-3 px-3 font-mono text-slate-200">
-                    {acc.totalCreditAmount.toFixed(2)} ر.س
+                    {format(acc.totalCreditAmount)}
                   </td>
                 )}
 
                 {columnsState.isVisible("totalPaidAmount") && (
                   <td className="py-3 px-3 font-mono text-emerald-400">
-                    {acc.totalPaidAmount.toFixed(2)} ر.س
+                    {format(acc.totalPaidAmount)}
                   </td>
                 )}
 
@@ -621,7 +621,7 @@ export const LedgerAccountsSection: React.FC<Props> = ({
                         : "text-emerald-400"
                     }`}
                   >
-                    {acc.remainingBalance.toFixed(2)} ر.س
+                    {format(acc.remainingBalance)}
                   </td>
                 )}
 

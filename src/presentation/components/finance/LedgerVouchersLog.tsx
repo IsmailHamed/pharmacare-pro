@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { LedgerPaymentItem } from "./LedgerPartyStatement";
+import { useCurrency } from "../../hooks/useCurrency";
 import { LedgerVoucherReceiptData } from "./LedgerVoucherReceiptModal";
 import {
   DEFAULT_DATE_RANGE,
@@ -59,11 +60,10 @@ const VOUCHER_COLUMNS: readonly TableColumnDef<VoucherSortKey>[] = [
   { id: "notes", label: "الملاحظات" },
 ];
 
-// أعمدة التصدير إلى Excel / CSV مرتبطة بمعرّفات الأعمدة لتصدير الحقول الظاهرة فقط
-const VOUCHER_EXPORT_COLUMNS: readonly TableExportColumn<
-  LedgerPaymentItem,
-  VoucherSortKey
->[] = [
+// بناء أعمدة التصدير إلى Excel / CSV مع عكس رمز العملة في عنوان العمود
+const buildVoucherExportColumns = (
+  currencySymbol: string,
+): readonly TableExportColumn<LedgerPaymentItem, VoucherSortKey>[] => [
   { columnId: "id", header: "رقم السند", getValue: (p) => p.id },
   {
     columnId: "partyType",
@@ -77,7 +77,7 @@ const VOUCHER_EXPORT_COLUMNS: readonly TableExportColumn<
   },
   {
     columnId: "amount",
-    header: "المبلغ (ر.س)",
+    header: currencySymbol ? `المبلغ (${currencySymbol})` : "المبلغ",
     getValue: (p) =>
       `${p.partyType === "CUSTOMER" ? "+" : "-"}${p.amount.toFixed(2)}`,
   },
@@ -145,6 +145,11 @@ export const LedgerVouchersLog: React.FC<Props> = ({
   onReprintVoucher,
 }) => {
   const [searchQuery, setSearchQuery] = useState("");
+  const { currencySymbol, format } = useCurrency();
+  const voucherExportColumns = useMemo(
+    () => buildVoucherExportColumns(currencySymbol),
+    [currencySymbol],
+  );
   const [typeFilter, setTypeFilter] = useState<VoucherTypeFilter>("ALL");
   // حالة نطاق التواريخ الموحّدة (الأزرار السريعة + النطاق اليدوي من/إلى)
   const [dateRange, setDateRange] =
@@ -282,7 +287,7 @@ export const LedgerVouchersLog: React.FC<Props> = ({
               سندات قبض العملاء ({stats.customerCount})
             </div>
             <div className="font-mono font-extrabold text-sky-400 text-sm">
-              +{stats.customerTotal.toFixed(2)} ر.س
+              +{format(stats.customerTotal)}
             </div>
           </div>
 
@@ -292,7 +297,7 @@ export const LedgerVouchersLog: React.FC<Props> = ({
                 سندات صرف المستودعات ({stats.supplierCount})
               </div>
               <div className="font-mono font-extrabold text-purple-400 text-sm">
-                -{stats.supplierTotal.toFixed(2)} ر.س
+                -{format(stats.supplierTotal)}
               </div>
             </div>
           )}
@@ -349,7 +354,7 @@ export const LedgerVouchersLog: React.FC<Props> = ({
                   />
                   <TableExportButton
                     items={filteredPayments}
-                    columns={VOUCHER_EXPORT_COLUMNS}
+                    columns={voucherExportColumns}
                     isColumnVisible={columnsState.isVisible}
                     fileNamePrefix="Ledger_Vouchers_Log"
                     itemLabel="سند"
@@ -365,9 +370,7 @@ export const LedgerVouchersLog: React.FC<Props> = ({
               metaExtra={
                 <span className="font-mono text-slate-400">
                   مجموع المطابق:{" "}
-                  <b className="text-emerald-400">
-                    {filteredTotal.toFixed(2)} ر.س
-                  </b>
+                  <b className="text-emerald-400">{format(filteredTotal)}</b>
                 </span>
               }
             />
@@ -500,7 +503,7 @@ export const LedgerVouchersLog: React.FC<Props> = ({
                   }`}
                 >
                   {isCustomer ? "+" : "-"}
-                  {payment.amount.toFixed(2)} ر.س
+                  {format(payment.amount)}
                 </td>
               )}
 

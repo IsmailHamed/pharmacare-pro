@@ -4,6 +4,7 @@ import {
   ShiftSummaryEntity,
 } from "../../../domain/entities";
 import { usePosStore } from "../../../application/store/usePosStore";
+import { useCurrency } from "../../hooks/useCurrency";
 import { LedgerVoucherReceiptData } from "./LedgerVoucherReceiptModal";
 import {
   X,
@@ -45,7 +46,7 @@ export const LedgerPaymentModal: React.FC<Props> = ({
   onPaymentSuccess,
 }) => {
   const currentUser = usePosStore((s) => s.currentUser);
-
+  const { format } = useCurrency();
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentNotes, setPaymentNotes] = useState("");
   const [printAfterSave, setPrintAfterSave] = useState(true);
@@ -221,7 +222,7 @@ export const LedgerPaymentModal: React.FC<Props> = ({
               الرصيد المتبقي الحالي
             </div>
             <div className="font-mono font-extrabold text-sm text-amber-400 mt-0.5">
-              {party.remainingBalance.toFixed(2)} ر.س
+              {format(party.remainingBalance)}
             </div>
           </div>
           <div className="border-r border-slate-800 pr-2.5">
@@ -231,7 +232,7 @@ export const LedgerPaymentModal: React.FC<Props> = ({
                 projectedRemaining === 0 ? "text-emerald-400" : "text-white"
               }`}
             >
-              {projectedRemaining.toFixed(2)} ر.س
+              {format(projectedRemaining)}
             </div>
           </div>
         </div>
@@ -337,12 +338,8 @@ export const LedgerPaymentModal: React.FC<Props> = ({
               </span>
             </div>
             <div className="flex justify-between text-[10.5px] opacity-90 font-mono">
-              <span>
-                الدرج الحالي: {openShift.expectedDrawerCash.toFixed(2)}
-              </span>
-              <span>
-                الدرج بعد السند: {(projectedDrawerCash ?? 0).toFixed(2)} ر.س
-              </span>
+              <span>الدرج الحالي: {format(openShift.expectedDrawerCash)} </span>
+              <span>الدرج بعد السند: {format(projectedDrawerCash ?? 0)}</span>
             </div>
             {isDifferentPerformer && currentUser && (
               <div className="text-[10px] text-amber-300 font-semibold">

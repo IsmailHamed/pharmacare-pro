@@ -27,7 +27,7 @@ import { DataTableToolbar } from "../common/table/DataTableToolbar";
 import { DataTableShell } from "../common/table/DataTableShell";
 import { TableLoadMoreFooter } from "../common/table/TableLoadMoreFooter";
 import { ClipboardCheck } from "lucide-react";
-
+import { useCurrency } from "../../hooks/useCurrency";
 export interface InventoryLossLog {
   id: string;
   title: string;
@@ -52,11 +52,10 @@ const LOSS_COLUMNS: readonly TableColumnDef<LossSortKey>[] = [
   { id: "amount", label: "قيمة الخسارة بالتكلفة" },
 ];
 
-// أعمدة التصدير إلى Excel / CSV مرتبطة بمعرّفات الأعمدة لتصدير الحقول الظاهرة فقط
-const LOSS_EXPORT_COLUMNS: readonly TableExportColumn<
-  InventoryLossLog,
-  LossSortKey
->[] = [
+// بناء أعمدة التصدير إلى Excel / CSV مع عكس رمز العملة في عنوان العمود
+const buildLossExportColumns = (
+  currencySymbol: string,
+): readonly TableExportColumn<InventoryLossLog, LossSortKey>[] => [
   { columnId: "id", header: "رقم التسوية", getValue: (log) => log.id },
   { columnId: "title", header: "البيان والصنف", getValue: (log) => log.title },
   {
@@ -71,7 +70,9 @@ const LOSS_EXPORT_COLUMNS: readonly TableExportColumn<
   },
   {
     columnId: "amount",
-    header: "قيمة الخسارة بالتكلفة (ر.س)",
+    header: currencySymbol
+      ? `قيمة الخسارة بالتكلفة (${currencySymbol})`
+      : "قيمة الخسارة بالتكلفة",
     getValue: (log) => (-log.amount).toFixed(2),
   },
 ];
@@ -105,6 +106,12 @@ const LOSS_DEFAULT_DIRECTIONS: Partial<Record<LossSortKey, SortDirection>> = {
  */
 export const InventoryLossesTab: React.FC<Props> = ({ logs }) => {
   const [searchQuery, setSearchQuery] = useState("");
+  const { currencySymbol, format } = useCurrency();
+  const lossExportColumns = useMemo(
+    () => buildLossExportColumns(currencySymbol),
+    [currencySymbol],
+  );
+
   // حالة نطاق التواريخ الموحّدة (الأزرار السريعة + النطاق اليدوي من/إلى)
   const [dateRange, setDateRange] =
     useState<DateRangeValue>(DEFAULT_DATE_RANGE);
@@ -197,7 +204,7 @@ export const InventoryLossesTab: React.FC<Props> = ({ logs }) => {
               إجمالي خسائر التوالف والعجز
             </div>
             <div className="font-mono font-extrabold text-rose-400 text-sm">
-              -{totalLossAmount.toFixed(2)} ر.س
+              -{format(totalLossAmount)}
             </div>
           </div>
         </div>
@@ -243,7 +250,7 @@ export const InventoryLossesTab: React.FC<Props> = ({ logs }) => {
                   />
                   <TableExportButton
                     items={filteredLogs}
-                    columns={LOSS_EXPORT_COLUMNS}
+                    columns={lossExportColumns}
                     isColumnVisible={columnsState.isVisible}
                     fileNamePrefix="Inventory_Losses_Log"
                     itemLabel="تسوية"
@@ -259,9 +266,7 @@ export const InventoryLossesTab: React.FC<Props> = ({ logs }) => {
               metaExtra={
                 <span className="font-mono text-slate-400">
                   مجموع المطابق:{" "}
-                  <b className="text-rose-400">
-                    -{filteredLossAmount.toFixed(2)} ر.س
-                  </b>
+                  <b className="text-rose-400">-{format(filteredLossAmount)}</b>
                 </span>
               }
             />
@@ -356,7 +361,7 @@ export const InventoryLossesTab: React.FC<Props> = ({ logs }) => {
             )}
             {columnsState.isVisible("amount") && (
               <td className="py-2.5 px-3 font-bold text-rose-400">
-                -{log.amount.toFixed(2)} ر.س
+                -{format(log.amount)}
               </td>
             )}
           </tr>

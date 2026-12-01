@@ -63,6 +63,7 @@ export type SystemSyncSlice = Pick<
   | "notification"
   | "users"
   | "currentUser"
+  | "isStartupPinUnlocked"
   | "activeRole"
   | "loadInitialData"
   | "updatePharmacySettings"

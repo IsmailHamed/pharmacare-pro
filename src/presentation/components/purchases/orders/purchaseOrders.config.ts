@@ -124,6 +124,7 @@ export const getOrderTableColumns = (
 // أعمدة تصدير الجدول إلى CSV/Excel مرتبطة بالأعمدة الظاهرة وصلاحية التكلفة
 export const getOrderExportColumns = (
   canViewCost: boolean,
+  currencySymbol = "",
 ): readonly TableExportColumn<PurchaseOrderEntity, OrderSortKey>[] => {
   const cols: TableExportColumn<PurchaseOrderEntity, OrderSortKey>[] = [
     {
@@ -171,7 +172,9 @@ export const getOrderExportColumns = (
   if (canViewCost) {
     cols.push({
       columnId: "estimatedTotalAmount",
-      header: "القيمة التقديرية (ر.س)",
+      header: currencySymbol
+        ? `القيمة التقديرية (${currencySymbol})`
+        : "القيمة التقديرية",
       getValue: (o) => o.estimatedTotalAmount.toFixed(2),
     });
   }

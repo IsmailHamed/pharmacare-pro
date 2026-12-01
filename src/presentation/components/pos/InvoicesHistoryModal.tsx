@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { usePosStore } from "../../../application/store/usePosStore";
+import { useCurrency } from "../../hooks/useCurrency";
 import { InvoiceEntity } from "../../../domain/entities/Invoice";
 import {
   DEFAULT_DATE_RANGE,
@@ -65,11 +66,10 @@ const INVOICE_FIELDS: readonly TableColumnDef<InvoiceFieldKey>[] = [
   { id: "totalAmount", label: "الصافي النهائي" },
 ];
 
-// أعمدة التصدير إلى Excel / CSV مرتبطة بمعرّفات الحقول لتصدير الظاهر فقط
-const INVOICE_EXPORT_COLUMNS: readonly TableExportColumn<
-  InvoiceEntity,
-  InvoiceFieldKey
->[] = [
+// بناء أعمدة التصدير إلى Excel / CSV مع عكس رمز العملة في العنوان
+const buildInvoiceExportColumns = (
+  currencySymbol: string,
+): readonly TableExportColumn<InvoiceEntity, InvoiceFieldKey>[] => [
   { columnId: "idAndDate", header: "رقم الفاتورة", getValue: (inv) => inv.id },
   {
     columnId: "idAndDate",
@@ -118,7 +118,9 @@ const INVOICE_EXPORT_COLUMNS: readonly TableExportColumn<
   },
   {
     columnId: "totalAmount",
-    header: "الصافي النهائي (ر.س)",
+    header: currencySymbol
+      ? `الصافي النهائي (${currencySymbol})`
+      : "الصافي النهائي",
     getValue: (inv) =>
       `${inv.type === "RETURN" ? "-" : ""}${inv.totalAmount.toFixed(2)}`,
   },
@@ -142,7 +144,11 @@ const PAYMENT_FILTER_OPTIONS: readonly FilterPillOption<InvoicePaymentFilter>[] 
 export const InvoicesHistoryModal: React.FC<Props> = ({ isOpen, onClose }) => {
   const { invoices, setLastPrintedInvoice, loadInvoiceForReturn } =
     usePosStore();
-
+  const { currencySymbol, format } = useCurrency();
+  const invoiceExportColumns = useMemo(
+    () => buildInvoiceExportColumns(currencySymbol),
+    [currencySymbol],
+  );
   // التحقق من صلاحية المستخدم الحالي لإجراء مرتجعات المبيعات (القيمة الافتراضية الآمنة: false)
   const canProcessReturn = usePosStore(
     (s) => s.currentUser?.permissions.canProcessReturn ?? false,
@@ -328,7 +334,7 @@ export const InvoicesHistoryModal: React.FC<Props> = ({ isOpen, onClose }) => {
                 />
                 <TableExportButton
                   items={filteredInvoices}
-                  columns={INVOICE_EXPORT_COLUMNS}
+                  columns={invoiceExportColumns}
                   isColumnVisible={columnsState.isVisible}
                   fileNamePrefix="Invoices_History"
                   itemLabel="فاتورة"
@@ -450,7 +456,7 @@ export const InvoicesHistoryModal: React.FC<Props> = ({ isOpen, onClose }) => {
                                   : "text-emerald-400"
                               }`}
                             >
-                              {inv.totalAmount.toFixed(2)} ر.س
+                              {format(inv.totalAmount)}
                             </div>
                           </div>
                         )}
@@ -561,7 +567,7 @@ export const InvoicesHistoryModal: React.FC<Props> = ({ isOpen, onClose }) => {
                   <div className="flex justify-between text-slate-400">
                     <span>الإجمالي الفرعي:</span>
                     <span className="font-mono">
-                      {activeInvoice.subtotal.toFixed(2)}
+                      {format(activeInvoice.subtotal)}
                     </span>
                   </div>
                   <div className="flex justify-between text-slate-400">
@@ -579,7 +585,7 @@ export const InvoicesHistoryModal: React.FC<Props> = ({ isOpen, onClose }) => {
                           : "text-emerald-400"
                       }`}
                     >
-                      {activeInvoice.totalAmount.toFixed(2)} ر.س
+                      {format(activeInvoice.totalAmount)}
                     </span>
                   </div>
                 </div>

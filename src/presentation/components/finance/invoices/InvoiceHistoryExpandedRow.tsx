@@ -1,5 +1,6 @@
 import React from "react";
 import { InvoiceEntity } from "../../../../domain/entities/Invoice";
+import { useCurrency } from "../../../hooks/useCurrency";
 import { Lock, Package, Printer, Undo2, UserCheck } from "lucide-react";
 
 interface Props {
@@ -21,7 +22,7 @@ export const InvoiceHistoryExpandedRow: React.FC<Props> = ({
   onReturnInvoice,
 }) => {
   const isSale = invoice.type === "SALE";
-
+  const { format } = useCurrency();
   return (
     <tr className="bg-slate-950/90">
       <td colSpan={colSpan} className="p-3">
@@ -85,7 +86,7 @@ export const InvoiceHistoryExpandedRow: React.FC<Props> = ({
                       {item.qty}
                     </td>
                     <td className="py-2 px-3 text-left font-mono font-bold text-emerald-400">
-                      {(item.unitPrice * item.qty).toFixed(2)} ر.س
+                      {format(item.unitPrice * item.qty)}
                     </td>
                   </tr>
                 ))}
@@ -98,7 +99,7 @@ export const InvoiceHistoryExpandedRow: React.FC<Props> = ({
             <div className="flex items-center gap-4 flex-wrap font-mono text-[11px]">
               <span className="text-slate-400">
                 الإجمالي الفرعي:{" "}
-                <b className="text-slate-200">{invoice.subtotal.toFixed(2)}</b>
+                <b className="text-slate-200">{format(invoice.subtotal)}</b>
               </span>
               <span className="text-slate-400">
                 الخصم:{" "}
@@ -111,7 +112,7 @@ export const InvoiceHistoryExpandedRow: React.FC<Props> = ({
                     isSale ? "text-emerald-400" : "text-rose-400"
                   }`}
                 >
-                  {invoice.totalAmount.toFixed(2)} ر.س
+                  {format(invoice.totalAmount)}
                 </b>
               </span>
             </div>

@@ -12,6 +12,7 @@ import { IProductRepository } from "../../domain/repositories/IProductRepository
 import { IInvoiceRepository } from "../../domain/repositories/IInvoiceRepository";
 import { IBatchRepository } from "../../domain/repositories/IBatchRepository";
 import { validateReturnCartAgainstSource } from "../../domain/utils/returnTracker";
+import { formatMoney } from "../../domain/utils/currency";
 import { CalculateFIFOUseCase } from "./CalculateFIFO";
 import { CURRENT_BRANCH_ID } from "../../infrastructure/db/database";
 import { v4 as uuidv4 } from "uuid";
@@ -22,6 +23,7 @@ export interface CheckoutAuditContext {
   performedByName?: string;
   returnSourceInvoiceId?: string;
   splitCashAmount?: number;
+  currencySymbol?: string;
 }
 
 export class CompleteCheckoutUseCase {
@@ -133,7 +135,7 @@ export class CompleteCheckoutUseCase {
         cashHalalas >= totalHalalas
       ) {
         throw new Error(
-          `في الدفع المختلط يجب أن يكون المبلغ المدفوع نقداً أكبر من 0 وأقل من الصافي (${totalAmount.toFixed(2)} ر.س).`,
+          `في الدفع المختلط يجب أن يكون المبلغ المدفوع نقداً أكبر من 0 وأقل من الصافي (${formatMoney(totalAmount, auditContext?.currencySymbol)}).`,
         );
       }
 

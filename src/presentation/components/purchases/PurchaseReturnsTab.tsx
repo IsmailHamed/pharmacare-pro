@@ -10,6 +10,7 @@ import {
   SupplierEntity,
 } from "../../../domain/entities";
 import { PurchaseReturnLineInput } from "../../../application/use-cases/CreatePurchaseReturnUseCase";
+import { useCurrency } from "../../hooks/useCurrency";
 import {
   AlertTriangle,
   Banknote,
@@ -62,6 +63,7 @@ export const PurchaseReturnsTab: React.FC<Props> = ({
   onCreatePurchaseReturn,
 }) => {
   const [supplierName, setSupplierName] = useState("");
+  const { format } = useCurrency();
   const [settlementMode, setSettlementMode] =
     useState<PurchaseReturnSettlementMode>("CREDIT_NOTE");
   const [sourcePurchaseInvoiceId, setSourcePurchaseInvoiceId] = useState("");
@@ -387,7 +389,7 @@ export const PurchaseReturnsTab: React.FC<Props> = ({
           <div className="flex items-center gap-2 text-[11px]">
             <span className="text-slate-400">إجمالي الإشعار:</span>
             <span className="font-mono font-extrabold text-base text-rose-400">
-              {draftTotalAmount.toFixed(2)} ر.س
+              {format(draftTotalAmount)}
             </span>
           </div>
         </div>
@@ -463,7 +465,7 @@ export const PurchaseReturnsTab: React.FC<Props> = ({
                   key={inv.id}
                   value={inv.supplierInvoiceNumber || inv.id}
                 >
-                  {inv.supplierName} — {inv.totalAmount.toFixed(2)} ر.س
+                  {inv.supplierName} — {format(inv.totalAmount)}
                 </option>
               ))}
             </datalist>
@@ -706,7 +708,7 @@ export const PurchaseReturnsTab: React.FC<Props> = ({
                       />
                     </td>
                     <td className="py-2 px-3 text-center font-mono font-bold text-rose-400">
-                      {(line.qtyPacks * line.unitCost).toFixed(2)} ر.س
+                      {format(line.qtyPacks * line.unitCost)}
                     </td>
                     <td className="py-2 px-3 text-center">
                       <button
@@ -742,7 +744,7 @@ export const PurchaseReturnsTab: React.FC<Props> = ({
             <CheckCircle2 className="w-4 h-4" />
             {isSubmitting
               ? "جاري اعتماد إشعار المرتجع..."
-              : `اعتماد إشعار المرتجع (${draftTotalAmount.toFixed(2)} ر.س)`}
+              : `اعتماد إشعار المرتجع (${format(draftTotalAmount)})`}
           </button>
         </div>
       </form>
@@ -758,19 +760,19 @@ export const PurchaseReturnsTab: React.FC<Props> = ({
               <span>
                 إشعارات دائنة:{" "}
                 <b className="text-purple-400">
-                  {historyTotals.creditNotes.toFixed(2)} ر.س
+                  {format(historyTotals.creditNotes)}
                 </b>
               </span>
               <span>
                 استردادات نقدية:{" "}
                 <b className="text-emerald-400">
-                  {historyTotals.cashRefunds.toFixed(2)} ر.س
+                  {format(historyTotals.cashRefunds)}
                 </b>
               </span>
               <span>
                 الإجمالي:{" "}
                 <b className="text-rose-400">
-                  {historyTotals.grandTotal.toFixed(2)} ر.س
+                  {format(historyTotals.grandTotal)}
                 </b>
               </span>
             </div>
@@ -912,7 +914,7 @@ export const PurchaseReturnsTab: React.FC<Props> = ({
                         </td>
 
                         <td className="py-3 px-3 text-center font-mono font-extrabold text-sm text-rose-400">
-                          {ret.totalAmount.toFixed(2)} ر.س
+                          {format(ret.totalAmount)}
                         </td>
                       </tr>
 
@@ -984,7 +986,7 @@ export const PurchaseReturnsTab: React.FC<Props> = ({
                                           {item.unitCost.toFixed(2)}
                                         </td>
                                         <td className="py-1.5 px-2.5 text-center font-mono font-bold text-rose-400">
-                                          {item.lineTotal.toFixed(2)} ر.س
+                                          {format(item.lineTotal)}
                                         </td>
                                       </tr>
                                     ))}

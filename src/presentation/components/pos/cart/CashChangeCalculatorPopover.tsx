@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from "react";
+import { useCurrency } from "../../../hooks/useCurrency";
 import { Banknote, RotateCcw, X } from "lucide-react";
 
 const CASH_DENOMINATIONS = [10, 50, 100, 200, 500] as const;
@@ -34,7 +35,7 @@ export const CashChangeCalculatorPopover: React.FC<Props> = ({
   onClose,
 }) => {
   const cashInputRef = useRef<HTMLInputElement>(null);
-
+  const { currencySymbol, format } = useCurrency();
   // تركيز تلقائي على خانة المبلغ المدفوع فور فتح الحاسبة العائمة عبر F8 أو النقر
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -59,7 +60,7 @@ export const CashChangeCalculatorPopover: React.FC<Props> = ({
         </span>
         <div className="flex items-center gap-2">
           <span className="text-[10px] font-mono text-slate-400">
-            الصافي: <b className="text-emerald-300">{total.toFixed(2)}</b>
+            الصافي: <b className="text-emerald-300">{format(total)}</b>
           </span>
           <button
             type="button"
@@ -122,7 +123,11 @@ export const CashChangeCalculatorPopover: React.FC<Props> = ({
             key={note}
             type="button"
             onClick={() => onAddDenomination(note)}
-            title={`إضافة ورقة فئة ${note} ر.س للمبلغ المستلم`}
+            title={
+              currencySymbol
+                ? `إضافة ورقة فئة ${note} ${currencySymbol} للمبلغ المستلم`
+                : `إضافة ورقة فئة ${note} للمبلغ المستلم`
+            }
             className="py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-950 hover:border-emerald-700 border border-slate-700 text-slate-200 hover:text-emerald-300 font-mono font-bold text-xs transition"
           >
             +{note}
@@ -154,7 +159,7 @@ export const CashChangeCalculatorPopover: React.FC<Props> = ({
                 : "text-lg text-amber-300"
             }`}
           >
-            {(isCashSufficient ? changeDue : remainingDue).toFixed(2)} ر.س
+            {format(isCashSufficient ? changeDue : remainingDue)}
           </span>
         </div>
       )}

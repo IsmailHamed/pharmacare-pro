@@ -5,6 +5,7 @@ import {
   InvoicePaymentMode,
 } from "../../../domain/entities/Invoice";
 import { usePosStore } from "../../../application/store/usePosStore";
+import { useCurrency } from "../../hooks/useCurrency";
 import { buildLasaRiskGroupSet } from "../../../domain/utils/lasaFormatter";
 import { ReturnInvoiceLookupBar } from "./cart/ReturnInvoiceLookupBar";
 import { CartItemRow } from "./cart/CartItemRow";
@@ -79,6 +80,7 @@ export const CartView: React.FC<Props> = ({
   const canProcessReturn = usePosStore(
     (s) => s.currentUser?.permissions.canProcessReturn ?? false,
   );
+  const { format } = useCurrency();
   const storeSplitCashAmount = usePosStore((s) => s.splitCashAmount);
   const storeSetSplitCashAmount = usePosStore((s) => s.setSplitCashAmount);
 
@@ -428,7 +430,7 @@ export const CartView: React.FC<Props> = ({
                     : "المتبقي آجل (ذمم):"}
                 </span>
                 <span className="font-mono font-extrabold text-amber-300">
-                  {splitCreditAmount.toFixed(2)} ر.س
+                  {format(splitCreditAmount)}
                 </span>
               </div>
 
@@ -448,11 +450,11 @@ export const CartView: React.FC<Props> = ({
           {discountPercent > 0 && (
             <div className="flex justify-between text-[11px] text-slate-400">
               <span>
-                الفرعي: <b className="font-mono">{subtotal.toFixed(2)}</b>
+                الفرعي: <b className="font-mono">{format(subtotal)}</b>
               </span>
               <span className="text-rose-400">
                 الخصم ({discountPercent}%):{" "}
-                <b className="font-mono">-{discountAmount.toFixed(2)}</b>
+                <b className="font-mono">{format(-discountAmount)}</b>
               </span>
             </div>
           )}
@@ -465,7 +467,7 @@ export const CartView: React.FC<Props> = ({
                   isExpanded ? "text-2xl" : "text-lg"
                 }`}
               >
-                {total.toFixed(2)} ر.س
+                {format(total)}
               </span>
             </div>
 
@@ -488,7 +490,7 @@ export const CartView: React.FC<Props> = ({
                 {hasCashInput ? (
                   <span className="font-mono">
                     {isCashSufficient ? "الباقي" : "المتبقي"}:{" "}
-                    {(isCashSufficient ? changeDue : remainingDue).toFixed(2)}
+                    {format(isCashSufficient ? changeDue : remainingDue)}
                   </span>
                 ) : (
                   <span>حاسبة الباقي</span>

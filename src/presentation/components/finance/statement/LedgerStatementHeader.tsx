@@ -1,5 +1,6 @@
 import React from "react";
 import { PartyAccountSummary } from "../../../../domain/entities";
+import { useCurrency } from "../../../hooks/useCurrency";
 import {
   Building2,
   Check,
@@ -34,7 +35,7 @@ export const LedgerStatementHeader: React.FC<Props> = ({
   onPrintStatement,
 }) => {
   const isCustomer = party.partyType === "CUSTOMER";
-
+  const { format } = useCurrency();
   return (
     <>
       {/* رأس الحساب وأزرار الإجراء المباشرة */}
@@ -137,14 +138,14 @@ export const LedgerStatementHeader: React.FC<Props> = ({
             {isCustomer ? "صافي المبيعات الآجلة" : "إجمالي فواتير الشراء"}
           </div>
           <div className="font-mono font-bold text-sm text-white mt-0.5">
-            {party.totalCreditAmount.toFixed(2)} ر.س
+            {format(party.totalCreditAmount)}
           </div>
         </div>
 
         <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5">
           <div className="text-[10px] text-slate-400">إجمالي المسدد</div>
           <div className="font-mono font-bold text-sm text-emerald-400 mt-0.5">
-            {party.totalPaidAmount.toFixed(2)} ر.س
+            {format(party.totalPaidAmount)}
           </div>
         </div>
 
@@ -169,7 +170,7 @@ export const LedgerStatementHeader: React.FC<Props> = ({
                 : "text-emerald-400"
             }`}
           >
-            {party.remainingBalance.toFixed(2)} ر.س
+            {format(party.remainingBalance)}
           </div>
         </div>
       </div>

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { CashExpenseEntity } from "../../../domain/entities";
 import { usePosStore } from "../../../application/store/usePosStore";
+import { useCurrency } from "../../hooks/useCurrency";
 import {
   DEFAULT_DATE_RANGE,
   DateRangeValue,
@@ -57,6 +58,7 @@ export const CashExpensesPanel: React.FC<Props> = ({
   const storeCanViewCost = usePosStore(
     (s) => s.currentUser?.permissions.canViewCostAndProfit ?? false,
   );
+  const { format } = useCurrency();
   const hasCostAndProfitAccess = canViewCostAndProfit ?? storeCanViewCost;
   const isShiftClosed = !activeShiftId;
 
@@ -172,7 +174,7 @@ export const CashExpensesPanel: React.FC<Props> = ({
           <Wallet className="w-4 h-4 text-amber-400" /> تسجيل مصروفات الصيدلية
         </h3>
         <span className="font-mono text-[11px] bg-rose-950/40 border border-rose-800/70 text-rose-300 px-2.5 py-0.5 rounded-lg font-bold">
-          المجموع: -{filteredTotal.toFixed(2)} ر.س
+          المجموع: -{format(filteredTotal)}
         </span>
       </div>
 
@@ -360,7 +362,7 @@ export const CashExpensesPanel: React.FC<Props> = ({
                     </div>
                   </div>
                   <span className="font-mono font-bold text-rose-400 shrink-0">
-                    -{exp.amount.toFixed(2)}
+                    -{format(exp.amount)}
                   </span>
                 </div>
               );
