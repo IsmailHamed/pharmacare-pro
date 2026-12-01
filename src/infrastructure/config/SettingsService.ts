@@ -14,6 +14,7 @@ export const DEFAULT_PHARMACY_SETTINGS: PharmacySettingsEntity = {
   scannerMaxIntervalMs: 45,
   currencySymbol: "",
   onboardingCompleted: false,
+  autoLockMinutes: 0,
   autoBackupEnabled: true,
   autoBackupOnShiftClose: true,
   autoBackupIntervalHours: 24,
@@ -48,6 +49,10 @@ const normalizeSettings = (
     ),
     currencySymbol: (merged.currencySymbol || "").trim().slice(0, 10),
     onboardingCompleted: Boolean(merged.onboardingCompleted),
+    autoLockMinutes: Math.max(
+      0,
+      Math.min(120, Math.round(Number(merged.autoLockMinutes) || 0)),
+    ),
     autoBackupEnabled: merged.autoBackupEnabled ?? true,
     autoBackupOnShiftClose: merged.autoBackupOnShiftClose ?? true,
     autoBackupIntervalHours: Math.max(

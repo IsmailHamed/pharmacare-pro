@@ -21,6 +21,7 @@ import {
   SettingsSubTab,
 } from "./presentation/views/SettingsView";
 import { UserSwitchModal } from "./presentation/components/auth/UserSwitchModal";
+import { StartupPinLockModal } from "./presentation/components/auth/StartupPinLockModal";
 import { OnboardingWizardModal } from "./presentation/components/onboarding/OnboardingWizardModal";
 import { StatusBar } from "./presentation/components/StatusBar";
 import {
@@ -33,7 +34,7 @@ import {
 } from "./infrastructure/config/ClinicalThemeService";
 import { SoundFeedbackService } from "./infrastructure/audio/SoundFeedbackService";
 import { AutoBackupService } from "./infrastructure/backup/AutoBackupService";
-import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, X } from "lucide-react";
 import {
   usePosStore,
   selectPendingSyncCount,
@@ -87,12 +88,23 @@ export default function App() {
     setNotification,
     loadInitialData,
     currentUser,
+    isStartupPinUnlocked,
+    lockScreen,
     settings,
     products,
     purchaseInvoices,
     expenses,
     suppliers,
   } = usePosStore();
+
+  const showOnboardingWizard =
+    isInitialDataLoaded && !settings.onboardingCompleted;
+  const showStartupPinLock =
+    isInitialDataLoaded &&
+    Boolean(settings.onboardingCompleted) &&
+    !isStartupPinUnlocked;
+  const isAppLocked =
+    !isInitialDataLoaded || showOnboardingWizard || showStartupPinLock;
 
   const shortageCount = useMemo(
     () => products.filter((p) => p.stockPacks <= p.minLimit).length,
@@ -139,6 +151,15 @@ export default function App() {
       return next;
     });
   }, []);
+  // قفل الشاشة وإغلاق أي نافذة مستخدمين مفتوحة وإعادة طلب رمز PIN
+  const handleLockScreen = useCallback(() => {
+    clearTopHideTimer();
+    clearBottomHideTimer();
+    setIsTopBarRevealed(false);
+    setIsBottomBarRevealed(false);
+    setShowUserModal(false);
+    lockScreen();
+  }, [lockScreen]);
 
   const handleRevealTopBar = () => {
     clearTopHideTimer();
@@ -171,23 +192,93 @@ export default function App() {
     };
   }, []);
 
-  // اختصار Alt + M لتبديل وضع الإخفاء التلقائي للشريطين العلوي والسفلي
+  // اختصار Alt + M للإخفاء التلقائي و Alt + L لقفل الشاشة فوراً (مُعطّل أثناء قفل الدخول)
   useEffect(() => {
+    if (isAppLocked) return;
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.altKey && (e.key === "m" || e.key === "M" || e.code === "KeyM")) {
         e.preventDefault();
         handleToggleBarsAutoHide();
+        return;
+      }
+      if (e.altKey && (e.key === "l" || e.key === "L" || e.code === "KeyL")) {
+        e.preventDefault();
+        handleLockScreen();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handleToggleBarsAutoHide]);
+  }, [handleToggleBarsAutoHide, handleLockScreen, isAppLocked]);
+
+  // القفل التلقائي للشاشة بعد انقضاء مدة الخمول المحددة في الإعدادات
+  useEffect(() => {
+    const autoLockMinutes = settings.autoLockMinutes ?? 0;
+    if (isAppLocked || autoLockMinutes <= 0) return;
+
+    const timeoutMs = autoLockMinutes * 60 * 1000;
+    let idleTimerId: number | null = null;
+    let lastActivityAt = Date.now();
+
+    const scheduleLock = (delayMs = timeoutMs) => {
+      if (idleTimerId !== null) {
+        window.clearTimeout(idleTimerId);
+      }
+      idleTimerId = window.setTimeout(() => {
+        handleLockScreen();
+      }, delayMs);
+    };
+
+    const handleUserActivity = () => {
+      const now = Date.now();
+      // تخفيف إعادة ضبط المؤقت أثناء حركة الفأرة المستمرة
+      if (now - lastActivityAt < 1000) return;
+      lastActivityAt = now;
+      scheduleLock();
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === "hidden") return;
+      const elapsed = Date.now() - lastActivityAt;
+      if (elapsed >= timeoutMs) {
+        handleLockScreen();
+      } else {
+        scheduleLock(timeoutMs - elapsed);
+      }
+    };
+
+    scheduleLock();
+
+    const activityEvents: (keyof WindowEventMap)[] = [
+      "mousemove",
+      "mousedown",
+      "keydown",
+      "wheel",
+      "touchstart",
+    ];
+    for (const evt of activityEvents) {
+      window.addEventListener(evt, handleUserActivity, { passive: true });
+    }
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+    window.addEventListener("focus", handleVisibilityOrFocus);
+
+    return () => {
+      if (idleTimerId !== null) {
+        window.clearTimeout(idleTimerId);
+      }
+      for (const evt of activityEvents) {
+        window.removeEventListener(evt, handleUserActivity);
+      }
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+    };
+  }, [isAppLocked, settings.autoLockMinutes, handleLockScreen]);
 
   useEffect(() => {
     setClinicalMode(ClinicalThemeService.init());
   }, []);
 
-  // تحميل البيانات الأولية ومزامنة إعدادات SQLite قبل عرض معالج الإعداد الأولي أو النسخ التلقائي
+  // تحميل البيانات الأولية ومزامنة إعدادات SQLite قبل عرض معالج الإعداد الأولي أو شاشة قفل الدخول
   useEffect(() => {
     let mounted = true;
     void loadInitialData().finally(() => {
@@ -200,9 +291,15 @@ export default function App() {
     };
   }, [loadInitialData]);
 
-  // فحص وتنفيذ النسخ الاحتياطي التلقائي المجدول وتحديث مؤشر حالته بعد الإقلاع وكل 30 دقيقة
+  // فحص وتنفيذ النسخ الاحتياطي التلقائي المجدول وتحديث مؤشر حالته بعد فك قفل الدخول وكل 30 دقيقة
   useEffect(() => {
-    if (!isInitialDataLoaded || !settings.onboardingCompleted) return;
+    if (
+      !isInitialDataLoaded ||
+      !settings.onboardingCompleted ||
+      !isStartupPinUnlocked
+    ) {
+      return;
+    }
 
     void checkAndRunScheduledAutoBackup();
     const intervalId = window.setInterval(() => {
@@ -216,6 +313,7 @@ export default function App() {
   }, [
     isInitialDataLoaded,
     settings.onboardingCompleted,
+    isStartupPinUnlocked,
     settings.autoBackupEnabled,
     settings.autoBackupIntervalHours,
     checkAndRunScheduledAutoBackup,
@@ -289,6 +387,7 @@ export default function App() {
       inventoryLossCount={inventoryLossCount}
       isAutoHide={isBarsAutoHide}
       onToggleAutoHide={handleToggleBarsAutoHide}
+      onLockScreen={handleLockScreen}
     />
   );
 
@@ -317,8 +416,26 @@ export default function App() {
     />
   );
 
-  const showOnboardingWizard =
-    isInitialDataLoaded && !settings.onboardingCompleted;
+  // حجب الواجهة التشغيلية حتى تكتمل مزامنة الإعدادات والموظفين من SQLite
+  if (!isInitialDataLoaded) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-3 h-screen bg-slate-950 text-slate-200 select-none">
+        <Loader2 className="w-7 h-7 text-emerald-400 animate-spin" />
+        <div className="text-sm font-bold">
+          جاري تحميل بيانات PharmaCare Pro...
+        </div>
+      </div>
+    );
+  }
+
+  // حظر تحميل الشاشات التشغيلية والاختصارات حتى إدخال رمز PIN صحيح عند الإقلاع
+  if (showStartupPinLock) {
+    return (
+      <div className="h-screen bg-slate-950 text-slate-100 select-none overflow-hidden relative">
+        <StartupPinLockModal />
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col h-screen bg-slate-950 text-slate-100 select-none overflow-hidden relative">

@@ -119,6 +119,7 @@ export interface PosState {
 
   users: UserEntity[];
   currentUser: UserEntity | null;
+  isStartupPinUnlocked: boolean;
   activeRole: "CASHIER" | "ADMIN"; // قيمة مستنتجة ديناميكياً للتوافق مع الكود السابق
 
   // الإجراءات الأساسية (Actions)
@@ -280,7 +281,7 @@ export interface PosState {
   addOrUpdateUser: (user: UserEntity) => Promise<void>;
   toggleUserStatus: (userId: string) => Promise<void>;
   loginWithPinOrBarcode: (credential: string) => Promise<boolean>;
-
+  lockScreen: () => void;
   // إجراءات إدارة دليل المستودعات والموردين
   loadSuppliers: () => Promise<void>;
   addOrUpdateSupplier: (supplier: SupplierEntity) => Promise<boolean>;

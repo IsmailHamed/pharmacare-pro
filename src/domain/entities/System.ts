@@ -43,6 +43,9 @@ export interface PharmacySettingsEntity {
   // إعدادات التشغيل الأولي (First-Run Onboarding)
   onboardingCompleted?: boolean;
 
+  // إعدادات أمان الجلسة: القفل التلقائي برمز PIN بعد فترة الخمول بالدقائق (0 = معطّل)
+  autoLockMinutes?: number;
+
   // إعدادات النسخ الاحتياطي التلقائي المحلي (Auto-Backup)
   autoBackupEnabled?: boolean;
   autoBackupOnShiftClose?: boolean;

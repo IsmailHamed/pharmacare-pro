@@ -78,6 +78,7 @@ export type SystemSyncSlice = Pick<
   | "addOrUpdateUser"
   | "toggleUserStatus"
   | "loginWithPinOrBarcode"
+  | "lockScreen"
   | "loadSuppliers"
   | "addOrUpdateSupplier"
   | "toggleSupplierStatus"
@@ -100,6 +101,7 @@ export const createSystemSyncSlice: PosSlice<SystemSyncSlice> = (set, get) => ({
   notification: null,
   users: [DEFAULT_ADMIN_USER],
   currentUser: DEFAULT_ADMIN_USER,
+  isStartupPinUnlocked: false,
   activeRole: "ADMIN",
 
   loadInitialData: async () => {
@@ -466,6 +468,7 @@ export const createSystemSyncSlice: PosSlice<SystemSyncSlice> = (set, get) => ({
 
     set({
       currentUser: matchedUser,
+      isStartupPinUnlocked: true,
       activeRole: deriveActiveRole(matchedUser),
       notification: {
         type: "success",
@@ -480,7 +483,13 @@ export const createSystemSyncSlice: PosSlice<SystemSyncSlice> = (set, get) => ({
     });
     return true;
   },
-
+  // قفل شاشة التطبيق فوراً وإعادة طلب رمز PIN (يدوياً أو تلقائياً عند الخمول)
+  lockScreen: () => {
+    set({
+      isStartupPinUnlocked: false,
+      notification: null,
+    });
+  },
   loadSuppliers: async () => {
     const [allSuppliers, syncQueue] = await Promise.all([
       supplierRepo.getAllSuppliers(),

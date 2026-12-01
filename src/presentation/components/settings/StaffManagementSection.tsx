@@ -15,6 +15,7 @@ import {
   Edit3,
   X,
   KeyRound,
+  Lock,
 } from "lucide-react";
 
 const PERMISSION_LABELS: Record<keyof UserPermissions, string> = {
@@ -27,8 +28,15 @@ const PERMISSION_LABELS: Record<keyof UserPermissions, string> = {
 };
 
 export const StaffManagementSection: React.FC = () => {
-  const { users, currentUser, addOrUpdateUser, toggleUserStatus } =
-    usePosStore();
+  const {
+    users,
+    currentUser,
+    addOrUpdateUser,
+    toggleUserStatus,
+    settings,
+    updatePharmacySettings,
+  } = usePosStore();
+
   const [editingUser, setEditingUser] = useState<Partial<UserEntity> | null>(
     null,
   );
@@ -98,6 +106,49 @@ export const StaffManagementSection: React.FC = () => {
 
   return (
     <div className="w-full space-y-5">
+      {/* بطاقة أمان الجلسة: القفل التلقائي عند الخمول */}
+      <div className="w-full bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl flex items-center justify-between flex-wrap gap-4">
+        <div className="space-y-1">
+          <h3 className="text-sm font-bold text-white flex items-center gap-2">
+            <Lock className="w-4 h-4 text-emerald-400" />
+            القفل التلقائي للشاشة عند الخمول (Auto-Lock)
+          </h3>
+          <p className="text-[11px] text-slate-400">
+            قفل شاشة التطبيق تلقائياً والمطالبة برمز PIN عند ترك الجهاز دون
+            تفاعل، بالإضافة إلى القفل اليدوي الفوري عبر{" "}
+            <b className="font-mono text-slate-300">Alt+L</b>.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <label
+            htmlFor="auto-lock-minutes"
+            className="text-xs text-slate-300 font-bold"
+          >
+            مدة الخمول:
+          </label>
+          <select
+            id="auto-lock-minutes"
+            value={settings.autoLockMinutes ?? 0}
+            onChange={(e) =>
+              updatePharmacySettings({
+                ...settings,
+                autoLockMinutes: Number(e.target.value) || 0,
+              })
+            }
+            className="bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white font-bold outline-none focus:border-emerald-500"
+          >
+            <option value={0}>معطّل (يدوي فقط)</option>
+            <option value={1}>بعد 1 دقيقة</option>
+            <option value={3}>بعد 3 دقائق</option>
+            <option value={5}>بعد 5 دقائق</option>
+            <option value={10}>بعد 10 دقائق</option>
+            <option value={15}>بعد 15 دقيقة</option>
+            <option value={30}>بعد 30 دقيقة</option>
+          </select>
+        </div>
+      </div>
+
       {/* الحاوية الرئيسية على كامل عرض الصفحة */}
       <div className="w-full bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
         <div className="flex items-center justify-between mb-5 border-b border-slate-800 pb-4 flex-wrap gap-3">

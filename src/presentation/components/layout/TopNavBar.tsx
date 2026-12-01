@@ -16,6 +16,7 @@ import {
   ClipboardCheck,
   Pin,
   PinOff,
+  Lock,
 } from "lucide-react";
 
 export type NavTabId =
@@ -62,6 +63,7 @@ interface TopNavBarProps {
   inventoryLossCount: number;
   isAutoHide: boolean;
   onToggleAutoHide: () => void;
+  onLockScreen: () => void;
 }
 
 const TABS: {
@@ -120,6 +122,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   inventoryLossCount,
   isAutoHide,
   onToggleAutoHide,
+  onLockScreen,
 }) => {
   const [openDropdownTab, setOpenDropdownTab] = useState<NavTabId | null>(null);
   const navRef = useRef<HTMLElement>(null);
@@ -470,7 +473,15 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             </div>
           </div>
         </button>
-
+        {/* زر قفل الشاشة يدوياً برمز PIN (Alt+L) */}
+        <button
+          type="button"
+          onClick={onLockScreen}
+          title="قفل الشاشة فوراً وطلب الرمز السري PIN (Alt+L)"
+          className="p-2 rounded-lg border bg-slate-950 border-slate-800 text-slate-400 hover:text-amber-300 hover:border-amber-500/40 hover:bg-slate-800 transition"
+        >
+          <Lock className="w-4 h-4" />
+        </button>
         {/* زر طيّ / تثبيت الشريط العلوي (وضع التركيز والإخفاء التلقائي) */}
         <button
           type="button"
