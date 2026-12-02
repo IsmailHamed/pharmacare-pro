@@ -31,12 +31,7 @@ export type NavTabId =
   | "controlled"
   | "settings";
 
-export type NavPurchasesSubTab =
-  | "entry"
-  | "shortages"
-  | "orders"
-  | "returns"
-  | "reports";
+export type NavPurchasesSubTab = "entry" | "orders" | "returns" | "reports";
 export type NavInventorySubTab = "stock" | "losses" | "stocktake";
 export type NavFinanceSubTab =
   | "shift"
@@ -68,7 +63,7 @@ interface TopNavBarProps {
   onSelectInventorySubTab: (subTab: NavInventorySubTab) => void;
   financeSubTab?: NavFinanceSubTab;
   onSelectFinanceSubTab?: (subTab: NavFinanceSubTab) => void;
-  shortageCount: number;
+  shortageCount?: number;
   openOrdersCount?: number;
   purchaseReturnsCount?: number;
   purchaseInvoicesCount: number;
@@ -224,25 +219,8 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           },
         },
         {
-          id: "purchases-shortages",
-          label: "دفتر النواقص والطلبيات",
-          icon: ClipboardList,
-          badge: shortageCount,
-          badgeCls:
-            shortageCount > 0
-              ? "bg-rose-600 text-white"
-              : "bg-slate-800 text-slate-400",
-          isActive:
-            activeTab === "purchases" && purchasesSubTab === "shortages",
-          onSelect: () => {
-            onSelectPurchasesSubTab("shortages");
-            onSelectTab("purchases");
-            setOpenDropdownTab(null);
-          },
-        },
-        {
           id: "purchases-orders",
-          label: "أوامر الشراء (PO)",
+          label: "الطلبيات والنواقص (PO)",
           icon: ClipboardCheck,
           badge: openOrdersCount,
           badgeCls:

@@ -33,9 +33,10 @@ import {
   getOrderTableColumns,
   resolveOrderSupplierPhone,
 } from "./orders/purchaseOrders.config";
-import { DirectPurchaseOrderPanel } from "./orders/DirectPurchaseOrderPanel";
+import { PurchaseOrderWizard } from "./orders/PurchaseOrderWizard";
 import { PurchaseOrderExpandedRow } from "./orders/PurchaseOrderExpandedRow";
 import {
+  AlertTriangle,
   Ban,
   Building2,
   ChevronDown,
@@ -55,7 +56,6 @@ interface Props {
   purchaseOrders: PurchaseOrderEntity[];
   canViewCost: boolean;
   onReceiveOrder: (order: PurchaseOrderEntity) => void;
-  onGoToShortages?: () => void;
 }
 
 /**
@@ -67,7 +67,6 @@ export const PurchaseOrdersTab: React.FC<Props> = ({
   purchaseOrders,
   canViewCost,
   onReceiveOrder,
-  onGoToShortages,
 }) => {
   const {
     products,
@@ -85,7 +84,16 @@ export const PurchaseOrdersTab: React.FC<Props> = ({
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
-  const [showCreatePanel, setShowCreatePanel] = useState(false);
+
+  const [wizardMode, setWizardMode] = useState<"blank" | "shortages" | null>(
+    null,
+  );
+  const showCreatePanel = wizardMode !== null;
+
+  const shortageCount = useMemo(
+    () => products.filter((p) => p.stockPacks <= p.minLimit).length,
+    [products],
+  );
 
   const activeSuppliers = useMemo(
     () => suppliers.filter((s) => s.isActive),
@@ -222,8 +230,28 @@ export const PurchaseOrdersTab: React.FC<Props> = ({
 
   const handleToggleCreatePanel = () => {
     if (!showCreatePanel) setEditingOrderId(null);
-    setShowCreatePanel((prev) => !prev);
+    setWizardMode((prev) => (prev ? null : "blank"));
   };
+
+  // وضع المعالج بملء مساحة الصفحة بدلاً من تكديسه فوق جدول الأوامر
+  if (wizardMode) {
+    return (
+      <PurchaseOrderWizard
+        products={products}
+        activeSuppliers={activeSuppliers}
+        canViewCost={canViewCost}
+        initialMode={wizardMode}
+        onClose={() => setWizardMode(null)}
+        onOrdersCreated={(createdOrders) => {
+          const nextExpanded: Record<string, boolean> = {};
+          createdOrders.forEach((o) => {
+            nextExpanded[o.id] = true;
+          });
+          setExpandedIds((prev) => ({ ...prev, ...nextExpanded }));
+        }}
+      />
+    );
+  }
 
   return (
     <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
@@ -294,19 +322,27 @@ export const PurchaseOrdersTab: React.FC<Props> = ({
           )}
         </div>
       </div>
-
-      {/* لوحة إنشاء أمر شراء مباشر بأصناف حرة */}
-      {showCreatePanel && (
-        <DirectPurchaseOrderPanel
-          products={products}
-          activeSuppliers={activeSuppliers}
-          canViewCost={canViewCost}
-          isScannerEnabled={showCreatePanel && !editingOrderId}
-          onClose={() => setShowCreatePanel(false)}
-          onCreated={(createdOrderId) =>
-            setExpandedIds((prev) => ({ ...prev, [createdOrderId]: true }))
-          }
-        />
+      {/* شريط تنبيه سريع للنواقص يفتح المعالج معبّأً تلقائياً */}
+      {!showCreatePanel && shortageCount > 0 && (
+        <div className="bg-amber-950/35 border border-amber-800/70 rounded-xl px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-2 text-amber-200 text-xs">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>
+              يوجد <b className="font-mono text-white">{shortageCount}</b> صنف
+              وصل إلى حد الطلب أو نفد من المخزون.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setEditingOrderId(null);
+              setWizardMode("shortages");
+            }}
+            className="bg-amber-600 hover:bg-amber-500 text-white font-bold px-3.5 py-1.5 rounded-lg text-[11px] transition"
+          >
+            بدء طلبية النواقص الآن
+          </button>
+        </div>
       )}
 
       {/* الجدول الموحّد بصفوف قابلة للتوسيع */}
@@ -332,15 +368,6 @@ export const PurchaseOrdersTab: React.FC<Props> = ({
                 <Plus className="w-4 h-4" />
                 إنشاء أمر شراء مباشر
               </button>
-              {onGoToShortages && (
-                <button
-                  type="button"
-                  onClick={onGoToShortages}
-                  className="bg-sky-600 hover:bg-sky-500 text-white font-bold px-4 py-2 rounded-xl transition"
-                >
-                  الانتقال إلى دفتر النواقص
-                </button>
-              )}
             </div>
           ),
         }}
@@ -740,7 +767,7 @@ export const PurchaseOrdersTab: React.FC<Props> = ({
                   isCopied={copiedOrderId === order.id}
                   onCopyOrder={(target) => void handleCopyOrder(target)}
                   onStartEdit={() => {
-                    setShowCreatePanel(false);
+                    setWizardMode(null);
                     setEditingOrderId(order.id);
                     setExpandedIds((prev) => ({ ...prev, [order.id]: true }));
                   }}

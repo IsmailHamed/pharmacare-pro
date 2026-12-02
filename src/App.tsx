@@ -112,10 +112,6 @@ export default function App() {
   const isAppLocked =
     !isInitialDataLoaded || showOnboardingWizard || showStartupPinLock;
 
-  const shortageCount = useMemo(
-    () => products.filter((p) => p.stockPacks <= p.minLimit).length,
-    [products],
-  );
   const activeSuppliersCount = useMemo(
     () => suppliers.filter((s) => s.isActive).length,
     [suppliers],
@@ -403,7 +399,6 @@ export default function App() {
       onSelectInventorySubTab={setInventorySubTab}
       financeSubTab={financeSubTab}
       onSelectFinanceSubTab={setFinanceSubTab}
-      shortageCount={shortageCount}
       openOrdersCount={openOrdersCount}
       purchaseReturnsCount={purchaseReturns.length}
       purchaseInvoicesCount={purchaseInvoices.length}

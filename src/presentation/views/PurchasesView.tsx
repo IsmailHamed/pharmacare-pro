@@ -3,7 +3,6 @@ import { usePosStore } from "../../application/store/usePosStore";
 import { PurchaseOrderEntity } from "../../domain/entities";
 import {
   PackagePlus,
-  ClipboardList,
   ClipboardCheck,
   FileText,
   Building2,
@@ -11,17 +10,11 @@ import {
 } from "lucide-react";
 import { SuppliersManagerModal } from "../components/purchases/SuppliersManagerModal";
 import { PurchaseEntryTab } from "../components/purchases/PurchaseEntryTab";
-import { PurchaseShortagesTab } from "../components/purchases/PurchaseShortagesTab";
 import { PurchaseOrdersTab } from "../components/purchases/PurchaseOrdersTab";
 import { PurchaseReturnsTab } from "../components/purchases/PurchaseReturnsTab";
 import { PurchaseReportsTab } from "../components/purchases/PurchaseReportsTab";
 
-export type PurchasesSubTab =
-  | "entry"
-  | "shortages"
-  | "orders"
-  | "returns"
-  | "reports";
+export type PurchasesSubTab = "entry" | "orders" | "returns" | "reports";
 
 const PURCHASES_SUB_TAB_META: Record<
   PurchasesSubTab,
@@ -32,13 +25,9 @@ const PURCHASES_SUB_TAB_META: Record<
     icon: PackagePlus,
     badgeCls: "bg-indigo-950/70 border-indigo-800/80 text-indigo-300",
   },
-  shortages: {
-    label: "دفتر النواقص والطلبيات",
-    icon: ClipboardList,
-    badgeCls: "bg-sky-950/70 border-sky-800/80 text-sky-300",
-  },
+
   orders: {
-    label: "أوامر الشراء (PO)",
+    label: "الطلبيات والنواقص (PO)",
     icon: ClipboardCheck,
     badgeCls: "bg-amber-950/70 border-amber-800/80 text-amber-300",
   },
@@ -103,14 +92,6 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
   const activeSuppliers = useMemo(
     () => suppliers.filter((s) => s.isActive),
     [suppliers],
-  );
-
-  const shortageProducts = useMemo(
-    () =>
-      products
-        .filter((p) => p.stockPacks <= p.minLimit)
-        .sort((a, b) => a.stockPacks - b.stockPacks),
-    [products],
   );
 
   const handleReceiveOrder = (order: PurchaseOrderEntity) => {
@@ -190,20 +171,11 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
         />
       )}
 
-      {activeSubTab === "shortages" && (
-        <PurchaseShortagesTab
-          shortageProducts={shortageProducts}
-          canViewCost={canViewCost}
-          onOpenSuppliersModal={() => setShowSuppliersModal(true)}
-        />
-      )}
-
       {activeSubTab === "orders" && (
         <PurchaseOrdersTab
           purchaseOrders={purchaseOrders}
           canViewCost={canViewCost}
           onReceiveOrder={handleReceiveOrder}
-          onGoToShortages={() => setActiveSubTab("shortages")}
         />
       )}
 
