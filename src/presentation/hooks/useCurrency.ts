@@ -1,3 +1,4 @@
+import { useCallback, useMemo } from "react";
 import { usePosStore } from "../../application/store/usePosStore";
 import { formatMoney } from "../../domain/utils/currency";
 
@@ -9,7 +10,10 @@ export const useCurrency = () => {
     (s.settings.currencySymbol || "").trim(),
   );
 
-  const format = (amount: number) => formatMoney(amount, currencySymbol);
+  const format = useCallback(
+    (amount: number) => formatMoney(amount, currencySymbol),
+    [currencySymbol],
+  );
 
-  return { currencySymbol, format };
+  return useMemo(() => ({ currencySymbol, format }), [currencySymbol, format]);
 };
