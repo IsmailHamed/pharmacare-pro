@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach } from "vitest";
-import { sqliteEngine } from "../../db/database";
-import { SQLiteProductRepository } from "../SQLiteProductRepository";
-import { SQLiteUserRepository } from "../SQLiteUserRepository";
-import { SQLiteInvoiceRepository } from "../SQLiteInvoiceRepository";
-import { ROLE_DEFAULT_PERMISSIONS } from "../../../domain/entities/User";
+import { sqliteEngine } from "../src/infrastructure/db/database";
+import { SQLiteProductRepository } from "../src/infrastructure/persistence/SQLiteProductRepository";
+import { SQLiteUserRepository } from "../src/infrastructure/persistence/SQLiteUserRepository";
+import { SQLiteInvoiceRepository } from "../src/infrastructure/persistence/SQLiteInvoiceRepository";
+import { ROLE_DEFAULT_PERMISSIONS } from "../src/domain/entities/User";
 
 beforeEach(() => {
   sqliteEngine.resetToFactory();

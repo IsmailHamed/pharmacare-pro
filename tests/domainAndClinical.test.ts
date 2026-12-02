@@ -1,10 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { normalizeSearchText, toPhoneticKey } from "../fuzzySearch";
-import { formatStripsLabel } from "../returnTracker";
-import { CalculateFIFOUseCase } from "../../../application/use-cases/CalculateFIFO";
-import { AddPurchaseWithBonusUseCase } from "../../../application/use-cases/AddPurchaseWithBonus";
-import { ClinicalDecisionUseCase } from "../../../application/use-cases/ClinicalDecisionUseCase";
-import { CartItemEntity, ProductEntity } from "../../entities";
+import { normalizeSearchText, toPhoneticKey } from "../src/domain/utils/fuzzySearch";
+import { formatStripsLabel } from "../src/domain/utils/returnTracker";
+import { CalculateFIFOUseCase } from "../src/application/use-cases/CalculateFIFO";
+import { AddPurchaseWithBonusUseCase } from "../src/application/use-cases/AddPurchaseWithBonus";
+import { ClinicalDecisionUseCase } from "../src/application/use-cases/ClinicalDecisionUseCase";
+import { CartItemEntity, ProductEntity } from "../src/domain/entities";
 
 const makeDrug = (
   id: string,

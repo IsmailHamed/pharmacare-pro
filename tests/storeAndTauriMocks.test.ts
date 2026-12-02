@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach } from "vitest";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
-import { usePosStore } from "../usePosStore";
-import { getSystemPrinters } from "../../../infrastructure/tauri/printer";
-import { ProductEntity } from "../../../domain/entities";
+import { usePosStore } from "../src/application/store/usePosStore";
+import { getSystemPrinters } from "../src/infrastructure/tauri/printer";
+import { ProductEntity } from "../src/domain/entities";
 
 const sampleProduct: ProductEntity = {
   id: "p-hold-1",

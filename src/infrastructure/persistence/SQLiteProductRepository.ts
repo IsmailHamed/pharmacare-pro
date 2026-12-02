@@ -232,8 +232,23 @@ export class SQLiteProductRepository implements IProductRepository {
    * إدخال أو تحديث آلاف الأدوية دفعة واحدة (Bulk Upsert Transaction)
    * يطابق الأصناف بالـ id والـ barcode معاً لمنع التكرار أو فقدان الدفعات القائمة
    */
+  private bulkImportQueue: Promise<void> = Promise.resolve();
+
   async upsertProductsBulk(importedProducts: ProductEntity[]): Promise<void> {
-    if (importedProducts.length === 0) return;
+    // تسلسل العمليات الجماعية لمنع التداخل المتزامن على قفل قاعدة SQLite
+    const runTask = this.bulkImportQueue.then(() =>
+      this.executeUpsertProductsBulk(importedProducts),
+    );
+
+    // إبقاء الطابور حياً حتى لو فشل استيراد سابق
+    this.bulkImportQueue = runTask.catch(() => {});
+    return runTask;
+  }
+
+  private async executeUpsertProductsBulk(
+    importedProducts: ProductEntity[],
+  ): Promise<void> {
+    if (!importedProducts || importedProducts.length === 0) return;
 
     const now = new Date().toISOString();
     const resolvedForSQLite: {
@@ -241,11 +256,12 @@ export class SQLiteProductRepository implements IProductRepository {
       replaceBatches: boolean;
     }[] = [];
 
-    // إزالة التكرار داخل ملف الاستيراد نفسه حسب الباركود (الاحتفاظ بآخر سطر لكل باركود)
+    // 1. إزالة التكرار داخل دفعة الاستيراد حسب الباركود النظيف (الاحتفاظ بآخر سطر)
     const dedupedByBarcode = new Map<string, ProductEntity>();
     for (const raw of importedProducts) {
-      const cleanBarcode = raw.barcode.trim();
+      const cleanBarcode = (raw.barcode ?? "").trim();
       if (!cleanBarcode) continue;
+
       dedupedByBarcode.set(cleanBarcode, {
         ...raw,
         barcode: cleanBarcode,
@@ -257,14 +273,15 @@ export class SQLiteProductRepository implements IProductRepository {
     const normalizedList = Array.from(dedupedByBarcode.values());
     if (normalizedList.length === 0) return;
 
-    // 1. تحديث المحرك المحلي بعملية حفظ (commit) واحدة مع المطابقة بالمعرّف والباركود
+    // 2. تحديث المحرك المحلي بعملية حفظ (commit) واحدة مع المطابقة بالباركود ثم المعرّف
     sqliteEngine.commit((draft) => {
       const existingById = new Map<string, number>();
       const existingByBarcode = new Map<string, number>();
 
       draft.products.forEach((p, idx) => {
         existingById.set(p.id, idx);
-        existingByBarcode.set(p.barcode.trim(), idx);
+        const b = (p.barcode ?? "").trim();
+        if (b) existingByBarcode.set(b, idx);
       });
 
       for (const incoming of normalizedList) {
@@ -279,7 +296,6 @@ export class SQLiteProductRepository implements IProductRepository {
           const existing = draft.products[matchedIdx];
           const resolvedId = existing.id;
 
-          // الاحتفاظ بالدفعات القديمة إذا لم يتضمن سطر الاستيراد دفعات جديدة
           const resolvedBatches = hasIncomingBatches
             ? incoming.batches.map((b) => ({
                 ...b,
@@ -295,6 +311,9 @@ export class SQLiteProductRepository implements IProductRepository {
           };
 
           draft.products[matchedIdx] = merged;
+          existingById.set(resolvedId, matchedIdx);
+          existingByBarcode.set(incoming.barcode, matchedIdx);
+
           resolvedForSQLite.push({
             product: merged,
             replaceBatches: hasIncomingBatches,
@@ -322,32 +341,53 @@ export class SQLiteProductRepository implements IProductRepository {
       }
     });
 
-    // 2. التنفيذ داخل Transaction واحدة في SQLite باستخدام ON CONFLICT(barcode) لتفادي حذف الدفعات عبر CASCADE
+    // 3. التنفيذ في SQLite عبر Tauri مع جلب خريطة (barcode -> id) مرة واحدة قبل المعاملة
     if (isTauriDesktop() && sqliteRaw) {
-      await sqliteRaw.execute("BEGIN TRANSACTION;");
+      let inTx = false;
+
       try {
+        const existingRows = (await sqliteRaw.select(
+          "SELECT id, barcode FROM products WHERE barcode IS NOT NULL AND TRIM(barcode) != '';",
+        )) as Array<{ id: string; barcode: string }>;
+
+        const dbIdByBarcode = new Map<string, string>();
+        for (const row of existingRows) {
+          const clean = (row.barcode ?? "").trim();
+          if (clean && row.id) {
+            dbIdByBarcode.set(clean, row.id);
+          }
+        }
+
+        await sqliteRaw.execute("BEGIN IMMEDIATE;");
+        inTx = true;
+
         for (const { product, replaceBatches } of resolvedForSQLite) {
+          // استخدام المعرّف الموجود في قاعدة البيانات إذا كان الباركود مسجلاً مسبقاً
+          const effectiveProductId =
+            dbIdByBarcode.get(product.barcode) ?? product.id;
+
           await sqliteRaw.execute(
             `INSERT INTO products (
-              id, barcode, name, scientific_name, category,
-              pack_price, weighted_cost_price, strips_per_pack,
-              stock_packs, stock_loose_strips, min_limit,
-              is_controlled, branch_id, updated_at
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-            ON CONFLICT(barcode) DO UPDATE SET
-              name = excluded.name,
-              scientific_name = excluded.scientific_name,
-              category = excluded.category,
-              pack_price = excluded.pack_price,
-              weighted_cost_price = excluded.weighted_cost_price,
-              strips_per_pack = excluded.strips_per_pack,
-              stock_packs = excluded.stock_packs,
-              stock_loose_strips = excluded.stock_loose_strips,
-              min_limit = excluded.min_limit,
-              is_controlled = excluded.is_controlled,
-              updated_at = excluded.updated_at;`,
+            id, barcode, name, scientific_name, category,
+            pack_price, weighted_cost_price, strips_per_pack,
+            stock_packs, stock_loose_strips, min_limit,
+            is_controlled, branch_id, updated_at, catalog_source_id
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+          ON CONFLICT(barcode) DO UPDATE SET
+            name = excluded.name,
+            scientific_name = excluded.scientific_name,
+            category = excluded.category,
+            pack_price = excluded.pack_price,
+            weighted_cost_price = excluded.weighted_cost_price,
+            strips_per_pack = excluded.strips_per_pack,
+            stock_packs = excluded.stock_packs,
+            stock_loose_strips = excluded.stock_loose_strips,
+            min_limit = excluded.min_limit,
+            is_controlled = excluded.is_controlled,
+            updated_at = excluded.updated_at,
+            catalog_source_id = COALESCE(excluded.catalog_source_id, products.catalog_source_id);`,
             [
-              product.id,
+              effectiveProductId,
               product.barcode,
               product.name,
               product.scientificName,
@@ -361,23 +401,27 @@ export class SQLiteProductRepository implements IProductRepository {
               product.isControlled ? 1 : 0,
               product.branchId || CURRENT_BRANCH_ID,
               product.updatedAt || now,
+              product.catalogSourceId ?? null,
             ],
           );
+
+          // تحديث الخريطة محلياً في حال إضافة صنف جديد بنفس الدفعة
+          dbIdByBarcode.set(product.barcode, effectiveProductId);
 
           if (replaceBatches) {
             await sqliteRaw.execute(
               "DELETE FROM batches WHERE product_id = $1;",
-              [product.id],
+              [effectiveProductId],
             );
 
             for (const b of product.batches || []) {
               await sqliteRaw.execute(
                 `INSERT OR REPLACE INTO batches (
-                  id, product_id, batch_number, expiry_date, qty_packs, branch_id
-                ) VALUES ($1, $2, $3, $4, $5, $6);`,
+                id, product_id, batch_number, expiry_date, qty_packs, branch_id
+              ) VALUES ($1, $2, $3, $4, $5, $6);`,
                 [
                   b.id,
-                  product.id,
+                  effectiveProductId,
                   b.batchNumber,
                   b.expiryDate,
                   b.qtyPacks,
@@ -387,14 +431,22 @@ export class SQLiteProductRepository implements IProductRepository {
             }
           }
         }
+
         await sqliteRaw.execute("COMMIT;");
+        inTx = false;
       } catch (err) {
-        await sqliteRaw.execute("ROLLBACK;");
+        if (inTx) {
+          try {
+            await sqliteRaw.execute("ROLLBACK;");
+          } catch {
+            // تجاهل أخطاء التراجع الثانوية بعد فشل المعاملة
+          }
+        }
         throw err;
       }
     }
 
-    // 3. تسجيل عنصر مزامنة مجمع واحد وحفظه في جدول sync_queue بقاعدة SQLite
+    // 4. تسجيل عنصر مزامنة مجمع واحد في جدول sync_queue
     const syncItem = sqliteEngine.enqueueSync(
       "PRODUCT",
       "UPDATE",

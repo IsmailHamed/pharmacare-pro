@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { CompleteCheckoutUseCase } from "../CompleteCheckoutUseCase";
-import { CartItemEntity, ProductEntity } from "../../../domain/entities";
-import { IProductRepository } from "../../../domain/repositories/IProductRepository";
-import { IInvoiceRepository } from "../../../domain/repositories/IInvoiceRepository";
-import { IBatchRepository } from "../../../domain/repositories/IBatchRepository";
+import { CompleteCheckoutUseCase } from "../src/application/use-cases/CompleteCheckoutUseCase";
+import { CartItemEntity, ProductEntity } from "../src/domain/entities";
+import { IProductRepository } from "../src/domain/repositories/IProductRepository";
+import { IInvoiceRepository } from "../src/domain/repositories/IInvoiceRepository";
+import { IBatchRepository } from "../src/domain/repositories/IBatchRepository";
 
 const makeProduct = (overrides: Partial<ProductEntity> = {}): ProductEntity => ({
   id: "p-1",
