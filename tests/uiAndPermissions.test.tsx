@@ -2,13 +2,13 @@
 import React from "react";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
-import { TopNavBar } from "../layout/TopNavBar";
-import { ShiftLockOverlay } from "../pos/ShiftLockOverlay";
+import { TopNavBar } from "../src/presentation/components/layout/TopNavBar";
+import { ShiftLockOverlay } from "../src/presentation/components/pos/ShiftLockOverlay";
 import {
   ROLE_DEFAULT_PERMISSIONS,
   UserEntity,
-} from "../../../domain/entities/User";
-import { ShiftSummaryEntity } from "../../../domain/entities";
+} from "../src/domain/entities/User";
+import { ShiftSummaryEntity } from "../src/domain/entities";
 
 afterEach(() => {
   cleanup();

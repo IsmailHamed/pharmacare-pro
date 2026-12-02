@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { parseAndValidateBackupJson } from "../backupValidator";
-import { buildSampleReceiptHtml } from "../../../domain/utils/print/receiptHtml";
+import { parseAndValidateBackupJson } from "../src/infrastructure/backup/backupValidator";
+import { buildSampleReceiptHtml } from "../src/domain/utils/print/receiptHtml";
 
 describe("backupValidator — التحقق من سلامة النسخ الاحتياطي", () => {
   it("يرفض الملفات التالفة التي ليست بصيغة JSON صالحة", () => {
