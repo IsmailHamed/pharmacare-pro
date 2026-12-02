@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { usePosStore } from "../../application/store/usePosStore";
 import { useCurrency } from "../hooks/useCurrency";
 import { PartyAccountSummary } from "../../domain/entities";
@@ -23,9 +23,52 @@ import {
   AlertCircle,
 } from "lucide-react";
 
-type FinanceSubTab = "shift" | "ledger" | "archive" | "invoices" | "income";
+export type FinanceSubTab =
+  | "shift"
+  | "ledger"
+  | "archive"
+  | "invoices"
+  | "income";
 
-export const FinanceView: React.FC = () => {
+const FINANCE_SUB_TAB_META: Record<
+  FinanceSubTab,
+  { label: string; icon: React.ElementType; badgeCls: string }
+> = {
+  shift: {
+    label: "الوردية والمصروفات اليومية",
+    icon: Lock,
+    badgeCls: "bg-purple-950/70 border-purple-800/80 text-purple-300",
+  },
+  ledger: {
+    label: "الذمم والآجل",
+    icon: Users,
+    badgeCls: "bg-sky-950/70 border-sky-800/80 text-sky-300",
+  },
+  archive: {
+    label: "أرشيف الورديات (Z-Reports)",
+    icon: History,
+    badgeCls: "bg-indigo-950/70 border-indigo-800/80 text-indigo-300",
+  },
+  invoices: {
+    label: "سجل فواتير المبيعات والمرتجعات",
+    icon: FileText,
+    badgeCls: "bg-teal-950/70 border-teal-800/80 text-teal-300",
+  },
+  income: {
+    label: "قائمة الدخل والأرباح",
+    icon: TrendingUp,
+    badgeCls: "bg-emerald-950/70 border-emerald-800/80 text-emerald-300",
+  },
+};
+
+interface FinanceViewProps {
+  activeSubTab?: FinanceSubTab;
+  onChangeSubTab?: (tab: FinanceSubTab) => void;
+}
+export const FinanceView: React.FC<FinanceViewProps> = ({
+  activeSubTab: controlledSubTab,
+  onChangeSubTab,
+}) => {
   const { format } = useCurrency();
   // التحقق من صلاحية المستخدم الحالي للاطلاع على التكلفة وصافي الربح (القيمة الافتراضية الآمنة: false)
   const canViewCostAndProfit = usePosStore(
@@ -44,14 +87,21 @@ export const FinanceView: React.FC = () => {
     recordLedgerPayment,
   } = usePosStore();
 
-  const [activeSubTab, setActiveSubTab] = useState<FinanceSubTab>("shift");
-
+  const [internalSubTab, setInternalSubTab] = useState<FinanceSubTab>("shift");
+  const activeSubTab = controlledSubTab ?? internalSubTab;
+  const setActiveSubTab = useCallback(
+    (tab: FinanceSubTab) => {
+      setInternalSubTab(tab);
+      onChangeSubTab?.(tab);
+    },
+    [onChangeSubTab],
+  );
   // إغلاق آمن: العودة تلقائياً لتبويب الوردية عند تبديل المستخدم لحساب لا يملك صلاحية رؤية التكلفة والأرباح
   useEffect(() => {
     if (!canViewCostAndProfit && activeSubTab === "income") {
       setActiveSubTab("shift");
     }
-  }, [canViewCostAndProfit, activeSubTab]);
+  }, [canViewCostAndProfit, activeSubTab, setActiveSubTab]);
 
   const openShift = useMemo(
     () => shifts.find((s) => s.status === "OPEN"),
@@ -226,26 +276,22 @@ export const FinanceView: React.FC = () => {
     }));
   }, [purchaseInvoices, purchaseReturns, ledgerPayments]);
 
-  // عدّاد حسابات الذمم المفتوحة وفق صلاحية المستخدم الحالي (العملاء فقط لغير المخولين بالمستودعات)
-  const openLedgerCount = useMemo(() => {
-    const openCustomers = customerAccounts.filter(
-      (a) => a.remainingBalance > 0,
-    ).length;
-    if (!canViewCostAndProfit) return openCustomers;
-    const openSuppliers = supplierAccounts.filter(
-      (a) => a.remainingBalance > 0,
-    ).length;
-    return openCustomers + openSuppliers;
-  }, [customerAccounts, supplierAccounts, canViewCostAndProfit]);
-
+  const activeMeta = FINANCE_SUB_TAB_META[activeSubTab];
+  const ActiveSubIcon = activeMeta.icon;
   return (
     <div className="flex-1 p-6 overflow-y-auto bg-slate-950 text-slate-200 text-xs">
       {/* الترويسة المدمجة + شارة حالة الوردية النشطة */}
-      <div className="mb-4 flex items-center justify-between flex-wrap gap-3">
+      <div className="mb-5 flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h2 className="text-lg font-bold text-white flex items-center gap-2">
-            <Wallet className="w-5 h-5 text-purple-400" /> الصندوق، الورديات،
-            والذمم المالية
+          <h2 className="text-lg font-bold text-white flex items-center gap-2 flex-wrap">
+            <Wallet className="w-5 h-5 text-purple-400" />
+            <span>الصندوق</span>
+            <span
+              className={`inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-0.5 rounded-lg border ${activeMeta.badgeCls}`}
+            >
+              <ActiveSubIcon className="w-3.5 h-3.5" />
+              {activeMeta.label}
+            </span>
           </h2>
           <p className="text-slate-400 mt-0.5">
             إدارة عهدة الدرج والمصروفات النثرية، سندات القبض والصرف، وأرشيف
@@ -273,110 +319,6 @@ export const FinanceView: React.FC = () => {
             <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
             <span>الوردية مغلقة حالياً — افتح وردية لاستلام العهدة</span>
           </div>
-        )}
-      </div>
-
-      {/* شريط التبويبات الداخلية */}
-      <div className="mb-5 flex items-center gap-2 flex-wrap bg-slate-900 p-1.5 rounded-xl border border-slate-800 w-fit">
-        <button
-          type="button"
-          onClick={() => setActiveSubTab("shift")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg font-bold transition ${
-            activeSubTab === "shift"
-              ? "bg-purple-600 text-white shadow-md"
-              : "text-slate-400 hover:text-white hover:bg-slate-800"
-          }`}
-        >
-          <Lock className="w-4 h-4" />
-          الوردية والمصروفات اليومية
-          <span
-            className={`w-2 h-2 rounded-full ${
-              openShift ? "bg-emerald-400" : "bg-amber-400"
-            }`}
-          />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSubTab("ledger")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg font-bold transition ${
-            activeSubTab === "ledger"
-              ? "bg-sky-600 text-white shadow-md"
-              : "text-slate-400 hover:text-white hover:bg-slate-800"
-          }`}
-        >
-          <Users className="w-4 h-4" />
-          الذمم والآجل
-          <span
-            className={`font-mono text-[10px] px-1.5 py-0.5 rounded-full ${
-              activeSubTab === "ledger"
-                ? "bg-sky-950/60 text-sky-100"
-                : openLedgerCount > 0
-                  ? "bg-amber-950 text-amber-300 border border-amber-800/70"
-                  : "bg-slate-800 text-slate-400"
-            }`}
-          >
-            {openLedgerCount}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSubTab("archive")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg font-bold transition ${
-            activeSubTab === "archive"
-              ? "bg-indigo-600 text-white shadow-md"
-              : "text-slate-400 hover:text-white hover:bg-slate-800"
-          }`}
-        >
-          <History className="w-4 h-4" />
-          أرشيف الورديات (Z-Reports)
-          <span
-            className={`font-mono text-[10px] px-1.5 py-0.5 rounded-full ${
-              activeSubTab === "archive"
-                ? "bg-indigo-950/60 text-indigo-100"
-                : "bg-slate-800 text-slate-300"
-            }`}
-          >
-            {closedShifts.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSubTab("invoices")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg font-bold transition ${
-            activeSubTab === "invoices"
-              ? "bg-teal-600 text-white shadow-md"
-              : "text-slate-400 hover:text-white hover:bg-slate-800"
-          }`}
-        >
-          <FileText className="w-4 h-4" />
-          سجل الفواتير
-          <span
-            className={`font-mono text-[10px] px-1.5 py-0.5 rounded-full ${
-              activeSubTab === "invoices"
-                ? "bg-teal-950/60 text-teal-100"
-                : "bg-slate-800 text-slate-300"
-            }`}
-          >
-            {invoices.length}
-          </span>
-        </button>
-
-        {canViewCostAndProfit && (
-          <button
-            type="button"
-            onClick={() => setActiveSubTab("income")}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg font-bold transition ${
-              activeSubTab === "income"
-                ? "bg-emerald-600 text-white shadow-md"
-                : "text-slate-400 hover:text-white hover:bg-slate-800"
-            }`}
-          >
-            <TrendingUp className="w-4 h-4" />
-            قائمة الدخل والأرباح
-          </button>
         )}
       </div>
 

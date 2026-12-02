@@ -14,6 +14,10 @@ import {
   Building2,
   Package,
   ClipboardCheck,
+  Undo2,
+  Users,
+  History,
+  TrendingUp,
   Pin,
   PinOff,
   Lock,
@@ -34,6 +38,12 @@ export type NavPurchasesSubTab =
   | "returns"
   | "reports";
 export type NavInventorySubTab = "stock" | "losses" | "stocktake";
+export type NavFinanceSubTab =
+  | "shift"
+  | "ledger"
+  | "archive"
+  | "invoices"
+  | "income";
 
 interface SubMenuItem {
   id: string;
@@ -56,11 +66,18 @@ interface TopNavBarProps {
   onTriggerOpenSuppliersModal: () => void;
   inventorySubTab: NavInventorySubTab;
   onSelectInventorySubTab: (subTab: NavInventorySubTab) => void;
+  financeSubTab?: NavFinanceSubTab;
+  onSelectFinanceSubTab?: (subTab: NavFinanceSubTab) => void;
   shortageCount: number;
+  openOrdersCount?: number;
+  purchaseReturnsCount?: number;
   purchaseInvoicesCount: number;
   activeSuppliersCount: number;
   productsCount: number;
+  activeStocktakeCount?: number;
   inventoryLossCount: number;
+  invoicesCount?: number;
+  closedShiftsCount?: number;
   isAutoHide: boolean;
   onToggleAutoHide: () => void;
   onLockScreen: () => void;
@@ -97,12 +114,6 @@ const TABS: {
     activeCls: "bg-rose-700",
     icon: ShieldAlert,
   },
-  {
-    id: "settings",
-    label: "الإعدادات والنسخ الاحتياطي",
-    activeCls: "bg-emerald-600",
-    icon: Settings,
-  },
 ];
 
 export const TopNavBar: React.FC<TopNavBarProps> = ({
@@ -115,11 +126,18 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   onTriggerOpenSuppliersModal,
   inventorySubTab,
   onSelectInventorySubTab,
+  financeSubTab = "shift",
+  onSelectFinanceSubTab,
   shortageCount,
+  openOrdersCount = 0,
+  purchaseReturnsCount = 0,
   purchaseInvoicesCount,
   activeSuppliersCount,
   productsCount,
+  activeStocktakeCount = 0,
   inventoryLossCount,
+  invoicesCount = 0,
+  closedShiftsCount = 0,
   isAutoHide,
   onToggleAutoHide,
   onLockScreen,
@@ -223,6 +241,38 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           },
         },
         {
+          id: "purchases-orders",
+          label: "أوامر الشراء (PO)",
+          icon: ClipboardCheck,
+          badge: openOrdersCount,
+          badgeCls:
+            openOrdersCount > 0
+              ? "bg-indigo-600 text-white"
+              : "bg-slate-800 text-slate-400",
+          isActive: activeTab === "purchases" && purchasesSubTab === "orders",
+          onSelect: () => {
+            onSelectPurchasesSubTab("orders");
+            onSelectTab("purchases");
+            setOpenDropdownTab(null);
+          },
+        },
+        {
+          id: "purchases-returns",
+          label: "مرتجعات المشتريات للموردين",
+          icon: Undo2,
+          badge: purchaseReturnsCount,
+          badgeCls:
+            purchaseReturnsCount > 0
+              ? "bg-amber-950 text-amber-300 border border-amber-800/70"
+              : "bg-slate-800 text-slate-400",
+          isActive: activeTab === "purchases" && purchasesSubTab === "returns",
+          onSelect: () => {
+            onSelectPurchasesSubTab("returns");
+            onSelectTab("purchases");
+            setOpenDropdownTab(null);
+          },
+        },
+        {
           id: "purchases-reports",
           label: "تقارير وسجل فواتير الشراء",
           icon: FileText,
@@ -270,6 +320,8 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           id: "inventory-stocktake",
           label: "جلسات الجرد الفعلي",
           icon: ClipboardList,
+          badge: activeStocktakeCount > 0 ? activeStocktakeCount : undefined,
+          badgeCls: "bg-amber-600 text-white",
           isActive:
             activeTab === "inventory" && inventorySubTab === "stocktake",
           onSelect: () => {
@@ -294,6 +346,76 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           onSelect: () => {
             onSelectInventorySubTab("losses");
             onSelectTab("inventory");
+            setOpenDropdownTab(null);
+          },
+        });
+      }
+
+      return items;
+    }
+
+    if (tabId === "finance") {
+      const items: SubMenuItem[] = [
+        {
+          id: "finance-shift",
+          label: "الوردية والصندوق والمصروفات",
+          icon: Wallet,
+          isActive: activeTab === "finance" && financeSubTab === "shift",
+          onSelect: () => {
+            onSelectFinanceSubTab?.("shift");
+            onSelectTab("finance");
+            setOpenDropdownTab(null);
+          },
+        },
+        {
+          id: "finance-invoices",
+          label: "سجل فواتير المبيعات والمرتجعات",
+          icon: FileText,
+          badge: invoicesCount,
+          badgeCls: "bg-slate-800 text-slate-300",
+          isActive: activeTab === "finance" && financeSubTab === "invoices",
+          onSelect: () => {
+            onSelectFinanceSubTab?.("invoices");
+            onSelectTab("finance");
+            setOpenDropdownTab(null);
+          },
+        },
+        {
+          id: "finance-ledger",
+          label: "الذمم والمدفوعات (عملاء وموردين)",
+          icon: Users,
+          isActive: activeTab === "finance" && financeSubTab === "ledger",
+          onSelect: () => {
+            onSelectFinanceSubTab?.("ledger");
+            onSelectTab("finance");
+            setOpenDropdownTab(null);
+          },
+        },
+        {
+          id: "finance-archive",
+          label: "أرشيف الورديات المغلقة",
+          icon: History,
+          badge: closedShiftsCount,
+          badgeCls: "bg-slate-800 text-slate-300",
+          isActive: activeTab === "finance" && financeSubTab === "archive",
+          onSelect: () => {
+            onSelectFinanceSubTab?.("archive");
+            onSelectTab("finance");
+            setOpenDropdownTab(null);
+          },
+        },
+      ];
+
+      if (canViewCost) {
+        items.push({
+          id: "finance-income",
+          label: "قائمة الدخل وصافي الأرباح",
+          icon: TrendingUp,
+          dividerBefore: true,
+          isActive: activeTab === "finance" && financeSubTab === "income",
+          onSelect: () => {
+            onSelectFinanceSubTab?.("income");
+            onSelectTab("finance");
             setOpenDropdownTab(null);
           },
         });
@@ -472,6 +594,23 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
               {roleLabel}
             </div>
           </div>
+        </button>
+        {/* زر الإعدادات والنسخ الاحتياطي كرمز فقط */}
+        <button
+          type="button"
+          onClick={() => {
+            onSelectTab("settings");
+            setOpenDropdownTab(null);
+          }}
+          title="الإعدادات والنسخ الاحتياطي"
+          aria-label="الإعدادات والنسخ الاحتياطي"
+          className={`p-2 rounded-lg border transition ${
+            activeTab === "settings"
+              ? "bg-emerald-600 border-emerald-500 text-white shadow-md"
+              : "bg-slate-950 border-slate-800 text-slate-400 hover:text-emerald-300 hover:border-emerald-500/40 hover:bg-slate-800"
+          }`}
+        >
+          <Settings className="w-4 h-4" />
         </button>
         {/* زر قفل الشاشة يدوياً برمز PIN (Alt+L) */}
         <button

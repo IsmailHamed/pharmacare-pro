@@ -12,6 +12,27 @@ import { ClipboardCheck, ClipboardList, Package } from "lucide-react";
 
 export type InventorySubTab = "stock" | "stocktake" | "losses";
 
+const INVENTORY_SUB_TAB_META: Record<
+  InventorySubTab,
+  { label: string; icon: React.ElementType; badgeCls: string }
+> = {
+  stock: {
+    label: "المخزون ورادار الصلاحيات",
+    icon: Package,
+    badgeCls: "bg-amber-950/60 border-amber-800/80 text-amber-300",
+  },
+  stocktake: {
+    label: "جلسات الجرد الفعلي",
+    icon: ClipboardList,
+    badgeCls: "bg-emerald-950/60 border-emerald-800/80 text-emerald-300",
+  },
+  losses: {
+    label: "سجل التوالف والكسور والفروقات الجردية",
+    icon: ClipboardCheck,
+    badgeCls: "bg-rose-950/60 border-rose-800/80 text-rose-300",
+  },
+};
+
 interface InventoryViewProps {
   activeSubTab?: InventorySubTab;
   onChangeSubTab?: (tab: InventorySubTab) => void;
@@ -30,7 +51,6 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     products,
     invoices,
     expenses,
-    stocktakeSessions,
     applyBulkPricing,
     addNewProduct,
     importProductsBatch,
@@ -74,15 +94,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     [expenses],
   );
 
-  // عدد جلسات الجرد المفتوحة حالياً
-  const activeStocktakeCount = useMemo(
-    () => stocktakeSessions.filter((s) => s.status === "IN_PROGRESS").length,
-    [stocktakeSessions],
-  );
-
   const isExternalModalOpen =
     showAddModal || Boolean(barcodeProduct) || Boolean(adjustmentTarget);
 
+  const activeMeta = INVENTORY_SUB_TAB_META[activeSubTab];
+  const ActiveSubIcon = activeMeta.icon;
   return (
     <div className="flex-1 p-6 overflow-y-auto bg-slate-950 text-slate-200 text-xs">
       {/* الترويسة العليا المدمجة: زر إضافة رئيسي + قائمة أدوات المخزون المنسدلة */}
@@ -95,84 +111,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         }}
         onApplyBulkPricing={applyBulkPricing}
       />
-
-      {/* شريط التبويبات الداخلية: المخزون + جلسات الجرد الفعلي + سجل التوالف (وفق الصلاحيات) */}
-      <div className="mb-4 flex items-center gap-2 flex-wrap bg-slate-900 p-1.5 rounded-xl border border-slate-800 w-fit">
-        <button
-          type="button"
-          onClick={() => setActiveSubTab("stock")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg font-bold transition ${
-            activeSubTab === "stock"
-              ? "bg-amber-600 text-white shadow-md"
-              : "text-slate-400 hover:text-white hover:bg-slate-800"
-          }`}
+      {/* مؤشر القسم الفرعي النشط بدلاً من شريط التبويبات المكرر */}
+      <div className="mb-4 flex items-center gap-2">
+        <span
+          className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-lg border ${activeMeta.badgeCls}`}
         >
-          <Package className="w-4 h-4" />
-          المخزون ورادار الصلاحيات
-          <span
-            className={`font-mono text-[10px] px-1.5 py-0.5 rounded-full ${
-              activeSubTab === "stock"
-                ? "bg-amber-950/50 text-amber-100"
-                : "bg-slate-800 text-slate-300"
-            }`}
-          >
-            {products.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSubTab("stocktake")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg font-bold transition ${
-            activeSubTab === "stocktake"
-              ? "bg-emerald-600 text-white shadow-md"
-              : "text-slate-400 hover:text-white hover:bg-slate-800"
-          }`}
-        >
-          <ClipboardList className="w-4 h-4" />
-          جلسات الجرد الفعلي
-          <span
-            className={`font-mono text-[10px] px-1.5 py-0.5 rounded-full ${
-              activeSubTab === "stocktake"
-                ? "bg-emerald-950/60 text-emerald-100"
-                : activeStocktakeCount > 0
-                  ? "bg-amber-950 text-amber-300 border border-amber-700/70"
-                  : "bg-slate-800 text-slate-300"
-            }`}
-          >
-            {activeStocktakeCount > 0
-              ? `${activeStocktakeCount} نشطة`
-              : stocktakeSessions.length}
-          </span>
-        </button>
-
-        {canViewCost && (
-          <button
-            type="button"
-            onClick={() => setActiveSubTab("losses")}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg font-bold transition ${
-              activeSubTab === "losses"
-                ? "bg-rose-700 text-white shadow-md"
-                : "text-slate-400 hover:text-white hover:bg-slate-800"
-            }`}
-          >
-            <ClipboardCheck className="w-4 h-4" />
-            سجل التوالف والكسور والفروقات الجردية
-            <span
-              className={`font-mono text-[10px] px-1.5 py-0.5 rounded-full ${
-                activeSubTab === "losses"
-                  ? "bg-rose-950/60 text-rose-100"
-                  : inventoryLossLogs.length > 0
-                    ? "bg-rose-950 text-rose-300 border border-rose-800/70"
-                    : "bg-slate-800 text-slate-400"
-              }`}
-            >
-              {inventoryLossLogs.length}
-            </span>
-          </button>
-        )}
+          <ActiveSubIcon className="w-3.5 h-3.5" />
+          {activeMeta.label}
+        </span>
       </div>
-
       {/* التبويب الأول: المخزون ورادار الصلاحيات بالجدول الكامل ونافذة التفاصيل */}
       {activeSubTab === "stock" && (
         <InventoryStockTab

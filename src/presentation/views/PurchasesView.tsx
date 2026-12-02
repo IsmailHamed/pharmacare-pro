@@ -23,6 +23,37 @@ export type PurchasesSubTab =
   | "returns"
   | "reports";
 
+const PURCHASES_SUB_TAB_META: Record<
+  PurchasesSubTab,
+  { label: string; icon: React.ElementType; badgeCls: string }
+> = {
+  entry: {
+    label: "إدخال فاتورة شراء وبونص",
+    icon: PackagePlus,
+    badgeCls: "bg-indigo-950/70 border-indigo-800/80 text-indigo-300",
+  },
+  shortages: {
+    label: "دفتر النواقص والطلبيات",
+    icon: ClipboardList,
+    badgeCls: "bg-sky-950/70 border-sky-800/80 text-sky-300",
+  },
+  orders: {
+    label: "أوامر الشراء (PO)",
+    icon: ClipboardCheck,
+    badgeCls: "bg-amber-950/70 border-amber-800/80 text-amber-300",
+  },
+  returns: {
+    label: "مرتجع للمستودع",
+    icon: Undo2,
+    badgeCls: "bg-rose-950/70 border-rose-800/80 text-rose-300",
+  },
+  reports: {
+    label: "تقارير وسجل فواتير الشراء",
+    icon: FileText,
+    badgeCls: "bg-emerald-950/70 border-emerald-800/80 text-emerald-300",
+  },
+};
+
 interface PurchasesViewProps {
   activeSubTab?: PurchasesSubTab;
   onChangeSubTab?: (tab: PurchasesSubTab) => void;
@@ -82,16 +113,6 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
     [products],
   );
 
-  // عدّاد أوامر الشراء المفتوحة (مسودة / مرسل / استلام جزئي)
-  const openOrdersCount = useMemo(
-    () =>
-      purchaseOrders.filter(
-        (o) =>
-          o.status === "DRAFT" || o.status === "SENT" || o.status === "PARTIAL",
-      ).length,
-    [purchaseOrders],
-  );
-
   const handleReceiveOrder = (order: PurchaseOrderEntity) => {
     setPendingOrderForInvoice(order);
     setActiveSubTab("entry");
@@ -114,14 +135,27 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
   }
 
   const isEntryScannerActive = activeSubTab === "entry" && !showSuppliersModal;
+  const activeMeta = PURCHASES_SUB_TAB_META[activeSubTab];
+  const ActiveSubIcon = activeMeta.icon;
 
   return (
     <div className="flex-1 p-6 overflow-y-auto bg-slate-950 text-slate-200 text-xs">
-      <div className="mb-4 flex items-center justify-between flex-wrap gap-3">
+      <div className="mb-5 flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h2 className="text-lg font-bold text-white flex items-center gap-2">
-            <PackagePlus className="w-5 h-5 text-indigo-400" /> المشتريات،
-            البونص، وأوامر الشراء
+          <h2 className="text-lg font-bold text-white flex items-center gap-2 flex-wrap">
+            <PackagePlus className="w-5 h-5 text-indigo-400" />
+            <span>المشتريات والبونص</span>
+            <span
+              className={`inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-0.5 rounded-lg border ${activeMeta.badgeCls}`}
+            >
+              <ActiveSubIcon className="w-3.5 h-3.5" />
+              {activeMeta.label}
+              {activeSubTab === "entry" && draftLinesCount > 0 && (
+                <span className="font-mono text-[10px] bg-black/25 px-1.5 py-0.2 rounded-full">
+                  {draftLinesCount}
+                </span>
+              )}
+            </span>
           </h2>
           <p className="text-slate-400 mt-0.5">
             إدخال فواتير الشراء بالباركود والتكلفة المرجحة، توزيع طلبيات
@@ -138,126 +172,6 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
           <span>إدارة دليل المستودعات</span>
           <span className="font-mono text-[10px] bg-indigo-950 border border-indigo-800 text-indigo-200 px-2 py-0.5 rounded-full">
             {activeSuppliers.length}
-          </span>
-        </button>
-      </div>
-
-      <div className="mb-5 flex items-center gap-2 flex-wrap bg-slate-900 p-1.5 rounded-xl border border-slate-800 w-fit">
-        <button
-          type="button"
-          onClick={() => setActiveSubTab("entry")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg font-bold transition ${
-            activeSubTab === "entry"
-              ? "bg-indigo-600 text-white shadow-md"
-              : "text-slate-400 hover:text-white hover:bg-slate-800"
-          }`}
-        >
-          <PackagePlus className="w-4 h-4" />
-          إدخال فاتورة شراء وبونص
-          {draftLinesCount > 0 && (
-            <span
-              className={`font-mono text-[10px] px-1.5 py-0.5 rounded-full ${
-                activeSubTab === "entry"
-                  ? "bg-indigo-950/60 text-indigo-100"
-                  : "bg-indigo-950 text-indigo-300"
-              }`}
-            >
-              {draftLinesCount}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSubTab("shortages")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg font-bold transition ${
-            activeSubTab === "shortages"
-              ? "bg-sky-600 text-white shadow-md"
-              : "text-slate-400 hover:text-white hover:bg-slate-800"
-          }`}
-        >
-          <ClipboardList className="w-4 h-4" />
-          دفتر النواقص والطلبيات
-          <span
-            className={`font-mono text-[10px] px-1.5 py-0.5 rounded-full ${
-              activeSubTab === "shortages"
-                ? "bg-sky-950/60 text-sky-100"
-                : shortageProducts.length > 0
-                  ? "bg-rose-600 text-white"
-                  : "bg-slate-800 text-slate-400"
-            }`}
-          >
-            {shortageProducts.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSubTab("orders")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg font-bold transition ${
-            activeSubTab === "orders"
-              ? "bg-amber-600 text-white shadow-md"
-              : "text-slate-400 hover:text-white hover:bg-slate-800"
-          }`}
-        >
-          <ClipboardCheck className="w-4 h-4" />
-          أوامر الشراء (PO)
-          <span
-            className={`font-mono text-[10px] px-1.5 py-0.5 rounded-full ${
-              activeSubTab === "orders"
-                ? "bg-amber-950/60 text-amber-100"
-                : openOrdersCount > 0
-                  ? "bg-amber-950 text-amber-300 border border-amber-800/70"
-                  : "bg-slate-800 text-slate-300"
-            }`}
-          >
-            {openOrdersCount > 0 ? openOrdersCount : purchaseOrders.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSubTab("returns")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg font-bold transition ${
-            activeSubTab === "returns"
-              ? "bg-rose-600 text-white shadow-md"
-              : "text-slate-400 hover:text-white hover:bg-slate-800"
-          }`}
-        >
-          <Undo2 className="w-4 h-4" />
-          مرتجع للمستودع
-          <span
-            className={`font-mono text-[10px] px-1.5 py-0.5 rounded-full ${
-              activeSubTab === "returns"
-                ? "bg-rose-950/60 text-rose-100"
-                : purchaseReturns.length > 0
-                  ? "bg-rose-950 text-rose-300 border border-rose-800/70"
-                  : "bg-slate-800 text-slate-300"
-            }`}
-          >
-            {purchaseReturns.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSubTab("reports")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg font-bold transition ${
-            activeSubTab === "reports"
-              ? "bg-emerald-700 text-white shadow-md"
-              : "text-slate-400 hover:text-white hover:bg-slate-800"
-          }`}
-        >
-          <FileText className="w-4 h-4" />
-          تقارير وسجل فواتير الشراء
-          <span
-            className={`font-mono text-[10px] px-1.5 py-0.5 rounded-full ${
-              activeSubTab === "reports"
-                ? "bg-emerald-950/60 text-emerald-100"
-                : "bg-slate-800 text-slate-300"
-            }`}
-          >
-            {purchaseInvoices.length}
           </span>
         </button>
       </div>

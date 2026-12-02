@@ -14,7 +14,7 @@ import {
   InventoryView,
   InventorySubTab,
 } from "./presentation/views/InventoryView";
-import { FinanceView } from "./presentation/views/FinanceView";
+import { FinanceView, FinanceSubTab } from "./presentation/views/FinanceView";
 import { ControlledRegistryView } from "./presentation/views/ControlledRegistryView";
 import {
   SettingsView,
@@ -49,6 +49,7 @@ export default function App() {
     useState<PurchasesSubTab>("entry");
   const [inventorySubTab, setInventorySubTab] =
     useState<InventorySubTab>("stock");
+  const [financeSubTab, setFinanceSubTab] = useState<FinanceSubTab>("shift");
   const [settingsSubTab, setSettingsSubTab] =
     useState<SettingsSubTab>("identity");
   const [openSuppliersSignal, setOpenSuppliersSignal] = useState(0);
@@ -93,6 +94,11 @@ export default function App() {
     settings,
     products,
     purchaseInvoices,
+    purchaseOrders,
+    purchaseReturns,
+    stocktakeSessions,
+    invoices,
+    shifts,
     expenses,
     suppliers,
   } = usePosStore();
@@ -118,7 +124,22 @@ export default function App() {
     () => expenses.filter((e) => e.shiftId === "INVENTORY-LOSS").length,
     [expenses],
   );
-
+  const openOrdersCount = useMemo(
+    () =>
+      purchaseOrders.filter(
+        (o) =>
+          o.status === "DRAFT" || o.status === "SENT" || o.status === "PARTIAL",
+      ).length,
+    [purchaseOrders],
+  );
+  const activeStocktakeCount = useMemo(
+    () => stocktakeSessions.filter((s) => s.status === "IN_PROGRESS").length,
+    [stocktakeSessions],
+  );
+  const closedShiftsCount = useMemo(
+    () => shifts.filter((s) => s.status === "CLOSED").length,
+    [shifts],
+  );
   // تقييم الحالة الصحية للنسخ الاحتياطي لعرضها وتحديثها باستمرار في الشريط السفلي
   const backupHealth = AutoBackupService.getBackupHealthStatus(settings);
 
@@ -380,11 +401,18 @@ export default function App() {
       }
       inventorySubTab={inventorySubTab}
       onSelectInventorySubTab={setInventorySubTab}
+      financeSubTab={financeSubTab}
+      onSelectFinanceSubTab={setFinanceSubTab}
       shortageCount={shortageCount}
+      openOrdersCount={openOrdersCount}
+      purchaseReturnsCount={purchaseReturns.length}
       purchaseInvoicesCount={purchaseInvoices.length}
       activeSuppliersCount={activeSuppliersCount}
       productsCount={products.length}
+      activeStocktakeCount={activeStocktakeCount}
       inventoryLossCount={inventoryLossCount}
+      invoicesCount={invoices.length}
+      closedShiftsCount={closedShiftsCount}
       isAutoHide={isBarsAutoHide}
       onToggleAutoHide={handleToggleBarsAutoHide}
       onLockScreen={handleLockScreen}
@@ -504,7 +532,12 @@ export default function App() {
             onChangeSubTab={setInventorySubTab}
           />
         )}
-        {activeTab === "finance" && <FinanceView />}
+        {activeTab === "finance" && (
+          <FinanceView
+            activeSubTab={financeSubTab}
+            onChangeSubTab={setFinanceSubTab}
+          />
+        )}
         {activeTab === "controlled" && <ControlledRegistryView />}
         {activeTab === "settings" && (
           <SettingsView
