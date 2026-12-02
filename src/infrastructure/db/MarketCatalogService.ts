@@ -97,7 +97,7 @@ export const MarketCatalogService = {
       FROM market_catalog_barcodes b
       INNER JOIN market_catalog c ON c.source_id = b.catalog_source_id
       WHERE b.barcode = ?
-      ORDER BY b.is_primary DESC, c.source_id ASC
+      ORDER BY b.is_primary DESC, c.quality_score DESC, c.source_id ASC
       LIMIT 15
       `,
       [clean],
@@ -128,7 +128,7 @@ export const MarketCatalogService = {
       FROM market_catalog_fts f
       INNER JOIN market_catalog c ON c.source_id = f.rowid
       WHERE market_catalog_fts MATCH ?
-      ORDER BY bm25(market_catalog_fts)
+      ORDER BY (bm25(market_catalog_fts) - (c.quality_score * 0.02))
       LIMIT ?
       `,
       [ftsExpr, Math.max(1, Math.min(50, limit))],

@@ -182,10 +182,12 @@ export const ProductQuickPicker: React.FC<Props> = ({
 
   // كشف مجموعات LASA عبر القائمة الموحّدة بالكامل
   const lasaRiskGroups = useMemo(() => {
-    const synthetic = combinedOptions.map((opt) =>
+    const synthetic: ProductEntity[] = combinedOptions.map((opt) =>
       opt.kind === "local"
-        ? { name: opt.product.name, category: opt.product.category }
-        : { name: opt.item.displayName, category: opt.item.category },
+        ? opt.product
+        : MarketCatalogService.toNewProductEntity(opt.item, {
+            id: `catalog-${opt.item.sourceId}`,
+          }),
     );
     return buildLasaRiskGroupSet(synthetic);
   }, [combinedOptions]);
