@@ -1,17 +1,16 @@
 import React, { useMemo, useState } from "react";
 import {
+  MarketCatalogItemEntity,
   ProductEntity,
   PurchaseOrderEntity,
   SupplierEntity,
 } from "../../../../domain/entities";
-import {
-  buildProductSearchIndex,
-  searchProductsFuzzy,
-} from "../../../../domain/utils/fuzzySearch";
+
 import { buildWhatsAppUrl } from "../../../../domain/utils/whatsappHelper";
+import { MarketCatalogService } from "../../../../infrastructure/db/MarketCatalogService";
 import { usePosStore } from "../../../../application/store/usePosStore";
 import { useCurrency } from "../../../hooks/useCurrency";
-import { ProductSearchInput } from "../../common/ProductSearchInput";
+import { ProductQuickPicker } from "../../common/ProductQuickPicker";
 import {
   OPEN_ORDER_STATUS_META,
   buildGroupedOrdersDraft,
@@ -78,7 +77,6 @@ export const PurchaseOrderWizard: React.FC<Props> = ({
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [singleSupplierId, setSingleSupplierId] = useState<string>("");
-  const [searchQuery, setSearchQuery] = useState("");
   const [shortageFilter, setShortageFilter] = useState<"ALL" | "ZERO">("ALL");
   const [hideOpenOrdered, setHideOpenOrdered] = useState<boolean>(true);
   const [bulkSupplierId, setBulkSupplierId] = useState<string>("");
@@ -152,16 +150,10 @@ export const PurchaseOrderWizard: React.FC<Props> = ({
     [selectedItems],
   );
 
-  const productSearchIndex = useMemo(
-    () => buildProductSearchIndex(products),
+  const localProductIdsSet = useMemo(
+    () => new Set(products.map((p) => p.id)),
     [products],
   );
-
-  const searchResults = useMemo(() => {
-    const q = searchQuery.trim();
-    if (!q) return [];
-    return searchProductsFuzzy(productSearchIndex, q, 12);
-  }, [productSearchIndex, searchQuery]);
 
   const visibleShortages = useMemo(() => {
     return shortageProducts.filter((p) => {
@@ -172,6 +164,7 @@ export const PurchaseOrderWizard: React.FC<Props> = ({
   }, [shortageProducts, shortageFilter, hideOpenOrdered, openOrdersByProduct]);
 
   const handleAddProduct = (product: ProductEntity) => {
+    const isLocalProduct = localProductIdsSet.has(product.id);
     setSelectedItems((prev) => {
       const existing = prev.find((i) => i.product.id === product.id);
       if (existing) {
@@ -183,7 +176,7 @@ export const PurchaseOrderWizard: React.FC<Props> = ({
         {
           product,
           qty:
-            product.stockPacks <= product.minLimit
+            isLocalProduct && product.stockPacks <= product.minLimit
               ? getSuggestedQty(product)
               : 1,
           supplierId:
@@ -192,7 +185,29 @@ export const PurchaseOrderWizard: React.FC<Props> = ({
         ...prev,
       ];
     });
-    setSearchQuery("");
+  };
+
+  const handleSelectCatalogItem = (item: MarketCatalogItemEntity) => {
+    const existing = selectedItems.find(
+      (i) => i.product.catalogSourceId === item.sourceId,
+    );
+    if (existing) {
+      handleAddProduct(existing.product);
+      return;
+    }
+
+    const rawBc = item.primaryBarcode?.trim().toLowerCase() || "";
+    const hasBarcodeCollision =
+      rawBc.length > 0 &&
+      (products.some((p) => p.barcode.trim().toLowerCase() === rawBc) ||
+        selectedItems.some(
+          (i) => i.product.barcode.trim().toLowerCase() === rawBc,
+        ));
+
+    const tempProduct = MarketCatalogService.toNewProductEntity(item, {
+      barcode: hasBarcodeCollision ? `CAT-${item.sourceId}` : undefined,
+    });
+    handleAddProduct(tempProduct);
   };
 
   const handleAddAllVisibleShortages = () => {
@@ -387,50 +402,23 @@ export const PurchaseOrderWizard: React.FC<Props> = ({
         <div className="flex-1 flex flex-col gap-4 min-h-0">
           {/* خيار تسريع الطلب لمستودع واحد + البحث لإضافة أي دواء */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-            <div className="lg:col-span-2 relative">
-              <ProductSearchInput
-                value={searchQuery}
-                onChange={setSearchQuery}
+            <div className="lg:col-span-2">
+              <ProductQuickPicker
+                products={products}
+                onSelectProduct={handleAddProduct}
+                enableMarketCatalog
+                onSelectCatalogItem={handleSelectCatalogItem}
+                showCost={canViewCost}
+                enableBarcodeScanner
+                enableF2Shortcut
                 accent="indigo"
                 inputBgClass="bg-slate-900"
-                placeholder="ابحث لإضافة أي دواء للطلبية (الاسم، العيار، الباركود، أو المادة الفعالة)..."
+                actionLabel="إضافة للطلبية"
+                placeholder="امسح الباركود أو ابحث لإضافة أي دواء للطلبية (الاسم، العيار، أو المادة الفعالة)... (F2)"
               />
-              {searchResults.length > 0 && (
-                <div className="absolute inset-x-0 top-full mt-1.5 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl z-30 max-h-64 overflow-y-auto divide-y divide-slate-800">
-                  {searchResults.map((p) => {
-                    const alreadyAdded = selectedIdsSet.has(p.id);
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => handleAddProduct(p)}
-                        className="w-full px-3.5 py-2 text-right hover:bg-slate-800 flex items-center justify-between gap-2 transition"
-                      >
-                        <div className="min-w-0">
-                          <div className="font-bold text-white truncate">
-                            {p.name}
-                          </div>
-                          <div className="text-[10px] text-slate-400 truncate">
-                            {p.scientificName} • الرصيد: {p.stockPacks} علبة
-                          </div>
-                        </div>
-                        <span
-                          className={`text-[10px] font-bold px-2 py-1 rounded-lg shrink-0 ${
-                            alreadyAdded
-                              ? "bg-emerald-950 text-emerald-300 border border-emerald-800"
-                              : "bg-indigo-600 text-white"
-                          }`}
-                        >
-                          {alreadyAdded ? "+1 زيادة" : "+ إضافة"}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
             </div>
 
-            <div className="bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 flex items-center gap-2">
+            <div className="bg-slate-900 border border-slate-800 rounded-xl px-3 py-2.5 self-start flex items-center gap-2">
               <Building2 className="w-4 h-4 text-indigo-400 shrink-0" />
               <select
                 value={singleSupplierId}
@@ -584,11 +572,18 @@ export const PurchaseOrderWizard: React.FC<Props> = ({
                       className="py-2.5 flex items-center justify-between gap-2"
                     >
                       <div className="min-w-0">
-                        <div className="font-bold text-white truncate">
-                          {product.name}
+                        <div className="font-bold text-white truncate flex items-center gap-1.5">
+                          <span className="truncate">{product.name}</span>
+                          {!localProductIdsSet.has(product.id) && (
+                            <span className="bg-sky-950/80 text-sky-300 border border-sky-800/80 text-[9.5px] px-1.5 py-0.2 rounded font-bold shrink-0">
+                              جديد
+                            </span>
+                          )}
                         </div>
                         <div className="text-[10px] text-slate-400">
-                          الرصيد الحالي: {product.stockPacks} علبة
+                          {localProductIdsSet.has(product.id)
+                            ? `الرصيد الحالي: ${product.stockPacks} علبة`
+                            : "جديد من دليل السوق (يُنشأ عند الاعتماد)"}
                         </div>
                       </div>
 

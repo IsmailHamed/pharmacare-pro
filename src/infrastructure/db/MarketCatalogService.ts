@@ -1,0 +1,192 @@
+import { v4 as uuidv4 } from "uuid";
+import {
+  MarketCatalogItemEntity,
+  ProductEntity,
+} from "../../domain/entities/Product";
+import { CURRENT_BRANCH_ID } from "./database";
+import { catalogSqliteRaw, isTauriDesktop } from "./connection";
+
+interface RawCatalogRow {
+  source_id: number;
+  primary_barcode: string | null;
+  secondary_barcode: string | null;
+  trade_name: string;
+  arabic_name: string;
+  display_name: string;
+  scientific_name: string;
+  dosage_form: string;
+  strength: string;
+  pack_size_label: string;
+  units_per_pack: number | null;
+  manufacturer_name: string;
+  category: string;
+  ref_cost_price: number;
+  ref_sale_price: number;
+  is_controlled: number;
+  needs_review: number;
+}
+
+const mapCatalogRow = (row: RawCatalogRow): MarketCatalogItemEntity => ({
+  sourceId: Number(row.source_id),
+  primaryBarcode: row.primary_barcode || null,
+  secondaryBarcode: row.secondary_barcode || null,
+  tradeName: row.trade_name,
+  arabicName: row.arabic_name || "",
+  displayName: row.display_name,
+  scientificName: row.scientific_name || "",
+  dosageForm: row.dosage_form || "",
+  strength: row.strength || "",
+  packSizeLabel: row.pack_size_label || "",
+  unitsPerPack: row.units_per_pack != null ? Number(row.units_per_pack) : null,
+  manufacturerName: row.manufacturer_name || "",
+  category: row.category || "أدوية",
+  refCostPrice: Number(row.ref_cost_price) || 0,
+  refSalePrice: Number(row.ref_sale_price) || 0,
+  isControlled: Boolean(row.is_controlled),
+  needsReview: Boolean(row.needs_review),
+});
+
+export const normalizeCatalogSearchQuery = (raw: string): string => {
+  return raw
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .replace(/ؤ/g, "و")
+    .replace(/ئ/g, "ي")
+    .replace(/["'*^():-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+};
+
+const buildFtsMatchExpression = (normalizedQuery: string): string => {
+  const tokens = normalizedQuery
+    .split(" ")
+    .map((t) => t.trim())
+    .filter((t) => t.length > 0)
+    .slice(0, 6);
+
+  return tokens.map((t) => `"${t}"*`).join(" AND ");
+};
+
+export interface CatalogPromotionOverrides {
+  id?: string;
+  barcode?: string;
+  packPrice?: number;
+  weightedCostPrice?: number;
+  stripsPerPack?: number;
+}
+
+export const MarketCatalogService = {
+  isAvailable(): boolean {
+    return isTauriDesktop() && catalogSqliteRaw !== null;
+  },
+
+  /**
+   * بحث فوري في جدول الباركودات المتعددة (bc و bc2)
+   * يعيد مصفوفة لأن بعض الباركودات في السوق قد تتطابق مع أكثر من صنف
+   */
+  async findByBarcode(barcode: string): Promise<MarketCatalogItemEntity[]> {
+    const clean = barcode.trim();
+    if (!clean || !catalogSqliteRaw || !isTauriDesktop()) return [];
+
+    const rows = await catalogSqliteRaw.select<RawCatalogRow[]>(
+      `
+      SELECT c.*
+      FROM market_catalog_barcodes b
+      INNER JOIN market_catalog c ON c.source_id = b.catalog_source_id
+      WHERE b.barcode = ?
+      ORDER BY b.is_primary DESC, c.source_id ASC
+      LIMIT 15
+      `,
+      [clean],
+    );
+
+    return rows.map(mapCatalogRow);
+  },
+
+  /**
+   * بحث هجين فائق السرعة (<10ms) في syria_catalog.db
+   */
+  async search(query: string, limit = 15): Promise<MarketCatalogItemEntity[]> {
+    const trimmed = query.trim();
+    if (!trimmed || !catalogSqliteRaw || !isTauriDesktop()) return [];
+
+    if (/^\d{8,}$/.test(trimmed)) {
+      const byBarcode = await this.findByBarcode(trimmed);
+      if (byBarcode.length > 0) return byBarcode;
+    }
+
+    const normalized = normalizeCatalogSearchQuery(trimmed);
+    const ftsExpr = buildFtsMatchExpression(normalized);
+    if (!ftsExpr) return [];
+
+    const rows = await catalogSqliteRaw.select<RawCatalogRow[]>(
+      `
+      SELECT c.*
+      FROM market_catalog_fts f
+      INNER JOIN market_catalog c ON c.source_id = f.rowid
+      WHERE market_catalog_fts MATCH ?
+      ORDER BY bm25(market_catalog_fts)
+      LIMIT ?
+      `,
+      [ftsExpr, Math.max(1, Math.min(50, limit))],
+    );
+
+    return rows.map(mapCatalogRow);
+  },
+
+  /**
+   * بناء كيان ProductEntity من عنصر الكتالوج المرجعي (يُستخدم للمسودة ثم للترقية عند الاعتماد)
+   */
+  toNewProductEntity(
+    item: MarketCatalogItemEntity,
+    overrides?: CatalogPromotionOverrides,
+  ): ProductEntity {
+    const resolvedBarcode = (
+      overrides?.barcode ||
+      item.primaryBarcode ||
+      `CAT-${item.sourceId}`
+    ).trim();
+
+    const safeCost =
+      overrides?.weightedCostPrice != null && overrides.weightedCostPrice > 0
+        ? Number(overrides.weightedCostPrice.toFixed(2))
+        : item.refCostPrice > 0
+          ? Number(item.refCostPrice.toFixed(2))
+          : 0;
+
+    // حماية ضد الحالات التي يكون فيها سعر النشرة أقل من التكلفة المرجعية
+    const fallbackSale =
+      item.refSalePrice > 0
+        ? Math.max(item.refSalePrice, safeCost)
+        : safeCost > 0
+          ? Number((safeCost * 1.25).toFixed(2))
+          : 0;
+
+    const safeSale =
+      overrides?.packPrice != null && overrides.packPrice > 0
+        ? Number(overrides.packPrice.toFixed(2))
+        : fallbackSale;
+
+    return {
+      id: overrides?.id || uuidv4(),
+      barcode: resolvedBarcode,
+      catalogSourceId: item.sourceId,
+      name: item.displayName,
+      scientificName: item.scientificName || item.arabicName || item.tradeName,
+      category: item.category || "أدوية",
+      packPrice: safeSale,
+      weightedCostPrice: safeCost,
+      stripsPerPack: overrides?.stripsPerPack ?? 1,
+      stockPacks: 0,
+      stockLooseStrips: 0,
+      minLimit: 5,
+      isControlled: item.isControlled,
+      batches: [],
+      branchId: CURRENT_BRANCH_ID,
+      updatedAt: new Date().toISOString(),
+    };
+  },
+};
