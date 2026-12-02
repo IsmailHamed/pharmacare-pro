@@ -10,7 +10,9 @@ import {
   ProductEntity,
   PurchaseOrderEntity,
   SupplierEntity,
+  MarketCatalogItemEntity,
 } from "../../../domain/entities";
+import { MarketCatalogService } from "../../../infrastructure/db/MarketCatalogService";
 import {
   AddPurchaseWithBonusUseCase,
   PurchaseLineInput,
@@ -80,7 +82,9 @@ export const PurchaseEntryTab: React.FC<Props> = ({
   const [paymentMode, setPaymentMode] = useState<"CASH" | "CREDIT">("CASH");
   const [lines, setLines] = useState<PurchaseDraftLine[]>([]);
   const [lastAddedUid, setLastAddedUid] = useState<string | null>(null);
-
+  const [pendingCatalogProducts, setPendingCatalogProducts] = useState<
+    Record<string, ProductEntity>
+  >({});
   const batchInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const loadedOrderIdRef = useRef<string | null>(null);
 
@@ -104,8 +108,11 @@ export const PurchaseEntryTab: React.FC<Props> = ({
   const productsById = useMemo(() => {
     const map = new Map<string, ProductEntity>();
     products.forEach((p) => map.set(p.id, p));
+    Object.values(pendingCatalogProducts).forEach((p) => {
+      if (!map.has(p.id)) map.set(p.id, p);
+    });
     return map;
-  }, [products]);
+  }, [products, pendingCatalogProducts]);
 
   // تعبئة النموذج تلقائياً بالكميات المتبقية عند التحويل من أمر شراء (PO)
   useEffect(() => {
@@ -196,6 +203,39 @@ export const PurchaseEntryTab: React.FC<Props> = ({
     [updateLinesState],
   );
 
+  const handleSelectCatalogItem = useCallback(
+    (item: MarketCatalogItemEntity) => {
+      // إذا سبق اختيار نفس الصنف في المسودة الحالية نعيد استخدام نفس المعرّف المؤقت
+      const existingPending = Object.values(pendingCatalogProducts).find(
+        (p) => p.catalogSourceId === item.sourceId,
+      );
+      if (existingPending) {
+        handleAddProductLine(existingPending);
+        return;
+      }
+
+      // منع تصادم الباركود مع أي صنف موجود محلياً أو معلّق في المسودة
+      const rawBc = item.primaryBarcode?.trim().toLowerCase() || "";
+      const hasBarcodeCollision =
+        rawBc.length > 0 &&
+        (products.some((p) => p.barcode.trim().toLowerCase() === rawBc) ||
+          Object.values(pendingCatalogProducts).some(
+            (p) => p.barcode.trim().toLowerCase() === rawBc,
+          ));
+
+      const tempProduct = MarketCatalogService.toNewProductEntity(item, {
+        barcode: hasBarcodeCollision ? `CAT-${item.sourceId}` : undefined,
+      });
+
+      setPendingCatalogProducts((prev) => ({
+        ...prev,
+        [tempProduct.id]: tempProduct,
+      }));
+      handleAddProductLine(tempProduct);
+    },
+    [pendingCatalogProducts, products, handleAddProductLine],
+  );
+
   const updateLine = useCallback(
     (uid: string, patch: Partial<PurchaseDraftLine>) => {
       updateLinesState((prev) =>
@@ -260,6 +300,7 @@ export const PurchaseEntryTab: React.FC<Props> = ({
       setUseManualSupplier(false);
       setSupplierInvoiceNumber("");
       updateLinesState(() => []);
+      setPendingCatalogProducts({});
       setLastAddedUid(null);
       loadedOrderIdRef.current = null;
     } catch (err) {
@@ -406,6 +447,8 @@ export const PurchaseEntryTab: React.FC<Props> = ({
         <ProductQuickPicker
           products={products}
           onSelectProduct={handleAddProductLine}
+          enableMarketCatalog
+          onSelectCatalogItem={handleSelectCatalogItem}
           showCost={canViewCost}
           enableBarcodeScanner={isScannerActive}
           enableF2Shortcut={isScannerActive}
@@ -463,6 +506,7 @@ export const PurchaseEntryTab: React.FC<Props> = ({
                   window.confirm("هل تريد تفريغ جميع بنود الفاتورة الحالية؟")
                 ) {
                   updateLinesState(() => []);
+                  setPendingCatalogProducts({});
                   setLastAddedUid(null);
                 }
               }}

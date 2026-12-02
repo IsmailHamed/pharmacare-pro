@@ -1,4 +1,10 @@
-import { sqliteTable, text, integer, real } from "drizzle-orm/sqlite-core";
+import {
+  sqliteTable,
+  text,
+  integer,
+  real,
+  index,
+} from "drizzle-orm/sqlite-core";
 
 // ==========================================
 // 1. جدول الأدوية (Products Table)
@@ -6,6 +12,7 @@ import { sqliteTable, text, integer, real } from "drizzle-orm/sqlite-core";
 export const productsTable = sqliteTable("products", {
   id: text("id").primaryKey(), // UUID v4
   barcode: text("barcode").notNull().unique(),
+  catalogSourceId: integer("catalog_source_id"),
   name: text("name").notNull(),
   scientificName: text("scientific_name").notNull(),
   category: text("category").notNull().default("عام"),
@@ -293,3 +300,61 @@ export const stocktakeSessionsTable = sqliteTable("stocktake_sessions", {
   cancelledAt: text("cancelled_at"),
   branchId: text("branch_id").notNull().default("MAIN_BRANCH"),
 });
+
+// ==========================================
+// 16. جدول الكتالوج المرجعي للسوق (Market Catalog - لا يُحمّل في Zustand)
+// ==========================================
+export const marketCatalogTable = sqliteTable(
+  "market_catalog",
+  {
+    sourceId: integer("source_id").primaryKey(), // مطابق لـ rowid لربط FTS5
+    primaryBarcode: text("primary_barcode"),
+    secondaryBarcode: text("secondary_barcode"),
+    tradeName: text("trade_name").notNull(),
+    arabicName: text("arabic_name").notNull().default(""),
+    displayName: text("display_name").notNull(),
+    scientificName: text("scientific_name").notNull().default(""),
+    dosageForm: text("dosage_form").notNull().default(""),
+    strength: text("strength").notNull().default(""),
+    packSizeLabel: text("pack_size_label").notNull().default(""),
+    unitsPerPack: integer("units_per_pack"),
+    manufacturerName: text("manufacturer_name").notNull().default(""),
+    category: text("category").notNull().default("أدوية"),
+    refCostPrice: real("ref_cost_price").notNull().default(0),
+    refSalePrice: real("ref_sale_price").notNull().default(0),
+    isControlled: integer("is_controlled", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    needsReview: integer("needs_review", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    searchText: text("search_text").notNull(), // نص مطبّع لتغذية FTS5
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => ({
+    primaryBarcodeIdx: index("idx_market_catalog_primary_bc").on(
+      table.primaryBarcode,
+    ),
+    categoryIdx: index("idx_market_catalog_category").on(table.category),
+  }),
+);
+
+// ==========================================
+// 17. جدول الباركودات المتعددة للكتالوج (يدعم bc و bc2 معاً)
+// ==========================================
+export const marketCatalogBarcodesTable = sqliteTable(
+  "market_catalog_barcodes",
+  {
+    barcode: text("barcode").notNull(),
+    catalogSourceId: integer("catalog_source_id")
+      .notNull()
+      .references(() => marketCatalogTable.sourceId, { onDelete: "cascade" }),
+    isPrimary: integer("is_primary", { mode: "boolean" })
+      .notNull()
+      .default(true),
+  },
+  (table) => ({
+    barcodeIdx: index("idx_catalog_barcodes_code").on(table.barcode),
+    sourceIdx: index("idx_catalog_barcodes_source").on(table.catalogSourceId),
+  }),
+);

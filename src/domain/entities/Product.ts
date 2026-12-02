@@ -18,6 +18,7 @@ export interface BatchEntity {
 export interface ProductEntity {
   id: string;
   barcode: string;
+  catalogSourceId?: number; // معرّف الصنف في الكتالوج المرجعي لتحديث الأسعار مستقبلاً
   name: string;
   scientificName: string;
   category?: string;
@@ -111,4 +112,28 @@ export interface ControlledDrugLogEntity {
   prescriptionId: string;
   dispensedAt: string;
   branchId: string;
+}
+
+/**
+ * كيان عنصر الكتالوج المرجعي للسوق (Master Market Catalog)
+ * يُخزّن في SQLite مع فهرس FTS5 ولا يُحمّل بالكامل في ذاكرة Zustand
+ */
+export interface MarketCatalogItemEntity {
+  sourceId: number;
+  primaryBarcode: string | null;
+  secondaryBarcode: string | null;
+  tradeName: string;
+  arabicName: string;
+  displayName: string;
+  scientificName: string;
+  dosageForm: string;
+  strength: string;
+  packSizeLabel: string;
+  unitsPerPack: number | null;
+  manufacturerName: string;
+  category: string; // أدوية | تجميل وعناية | مستلزمات طبية | رعاية أطفال
+  refCostPrice: number; // la_pr
+  refSalePrice: number; // pr
+  isControlled: boolean;
+  needsReview: boolean;
 }

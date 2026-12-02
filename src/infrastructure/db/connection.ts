@@ -1,9 +1,9 @@
 import Database from "@tauri-apps/plugin-sql";
 import { drizzle } from "drizzle-orm/sqlite-proxy";
 import * as schema from "./schema";
-
+import { resolveResource } from "@tauri-apps/api/path";
 export let sqliteRaw: Database | null = null;
-
+export let catalogSqliteRaw: Database | null = null;
 // التحقق مما إذا كان التطبيق يعمل داخل نافذة سطح المكتب Tauri
 export const isTauriDesktop = (): boolean => {
   return (
@@ -23,6 +23,7 @@ const bootstrapSQLiteTables = async (db: Database) => {
     CREATE TABLE IF NOT EXISTS products (
       id TEXT PRIMARY KEY NOT NULL,
       barcode TEXT NOT NULL UNIQUE,
+      catalog_source_id INTEGER,
       name TEXT NOT NULL,
       scientific_name TEXT NOT NULL,
       category TEXT DEFAULT 'عام' NOT NULL,
@@ -318,6 +319,8 @@ const bootstrapSQLiteTables = async (db: Database) => {
     "ALTER TABLE ledger_payments ADD COLUMN performed_by_name TEXT;",
     // عمود ربط فاتورة الشراء بأمر الشراء المصدر (purchase_invoices)
     "ALTER TABLE purchase_invoices ADD COLUMN purchase_order_id TEXT;",
+    // عمود ربط الصنف النشط بمعرّفه المرجعي في كتالوج السوق
+    "ALTER TABLE products ADD COLUMN catalog_source_id INTEGER;",
   ];
   for (const stmt of safeAlterStatements) {
     try {
@@ -330,6 +333,9 @@ const bootstrapSQLiteTables = async (db: Database) => {
   // فهارس عالية الأداء لتسريع البحث بالباركود والاسم والمادة الفعالة وربط الدفعات عند وجود 10,000+ دواء
   await db.execute(
     "CREATE INDEX IF NOT EXISTS idx_products_barcode ON products(barcode);",
+  );
+  await db.execute(
+    "CREATE INDEX IF NOT EXISTS idx_products_catalog_source ON products(catalog_source_id);",
   );
   await db.execute(
     "CREATE INDEX IF NOT EXISTS idx_products_name ON products(name);",
@@ -424,6 +430,22 @@ export const db = drizzle(
   { schema },
 );
 
+const initMarketCatalogDb = async () => {
+  try {
+    const rawPath = await resolveResource("resources/syria_catalog.db");
+    // إزالة بادئة \\?\ التي يُرجعها ويندوز أحياناً حتى يعمل رابط sqlx بدون أخطاء
+    const cleanPath = rawPath.replace(/^\\\\\?\\/, "");
+    catalogSqliteRaw = await Database.load(`sqlite:${cleanPath}`);
+    console.log("📚 Market Catalog SQLite (syria_catalog.db) connected.");
+  } catch (error) {
+    catalogSqliteRaw = null;
+    console.warn(
+      "⚠️ تعذّر فتح قاعدة دليل السوق (سيستمر البحث في المخزون المحلي فقط):",
+      error,
+    );
+  }
+};
+
 export const initDatabase = async () => {
   if (isTauriDesktop()) {
     console.log(
@@ -431,6 +453,7 @@ export const initDatabase = async () => {
     );
     sqliteRaw = await Database.load("sqlite:pharmacare.db");
     await bootstrapSQLiteTables(sqliteRaw);
+    await initMarketCatalogDb();
   } else {
     console.log(
       "🌐 Docker Browser Mode: Running with LocalStorage Persistence...",

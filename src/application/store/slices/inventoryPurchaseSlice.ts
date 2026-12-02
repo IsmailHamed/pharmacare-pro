@@ -49,6 +49,74 @@ export type InventoryPurchaseSlice = Pick<
   | "cancelStocktakeSession"
   | "deleteStocktakeSession"
 >;
+const promoteMissingCatalogProducts = async (
+  incomingProducts: ProductEntity[],
+  existingProducts: ProductEntity[],
+): Promise<{
+  resolvedByIncomingId: Map<string, ProductEntity>;
+  refreshedProducts: ProductEntity[] | null;
+}> => {
+  const existingById = new Map<string, ProductEntity>();
+  const existingByCatalogId = new Map<number, ProductEntity>();
+  const existingBarcodes = new Set<string>();
+
+  for (const p of existingProducts) {
+    existingById.set(p.id, p);
+    if (typeof p.catalogSourceId === "number") {
+      existingByCatalogId.set(p.catalogSourceId, p);
+    }
+    existingBarcodes.add(p.barcode.trim().toLowerCase());
+  }
+
+  const resolvedByIncomingId = new Map<string, ProductEntity>();
+  let promotedCount = 0;
+
+  for (const prod of incomingProducts) {
+    if (resolvedByIncomingId.has(prod.id)) continue;
+
+    const byId = existingById.get(prod.id);
+    if (byId) {
+      resolvedByIncomingId.set(prod.id, byId);
+      continue;
+    }
+
+    if (typeof prod.catalogSourceId === "number") {
+      const byCatalog = existingByCatalogId.get(prod.catalogSourceId);
+      if (byCatalog) {
+        resolvedByIncomingId.set(prod.id, byCatalog);
+        continue;
+      }
+    }
+
+    const cleanBc = prod.barcode.trim();
+    const safeBarcode =
+      cleanBc && !existingBarcodes.has(cleanBc.toLowerCase())
+        ? cleanBc
+        : `CAT-${prod.catalogSourceId ?? prod.id.slice(0, 8)}`;
+
+    const persisted: ProductEntity = {
+      ...prod,
+      barcode: safeBarcode,
+      stockPacks: 0,
+      stockLooseStrips: 0,
+      batches: [],
+    };
+
+    await productRepo.upsertProduct(persisted);
+    existingById.set(persisted.id, persisted);
+    if (typeof persisted.catalogSourceId === "number") {
+      existingByCatalogId.set(persisted.catalogSourceId, persisted);
+    }
+    existingBarcodes.add(persisted.barcode.toLowerCase());
+    resolvedByIncomingId.set(prod.id, persisted);
+    promotedCount++;
+  }
+
+  const refreshedProducts =
+    promotedCount > 0 ? await productRepo.getAllProducts() : null;
+
+  return { resolvedByIncomingId, refreshedProducts };
+};
 
 const buildStocktakeItemFromProduct = (
   product: ProductEntity,
@@ -119,6 +187,61 @@ export const createInventoryPurchaseSlice: PosSlice<InventoryPurchaseSlice> = (
     lines,
     purchaseOrderId,
   ) => {
+    // الترقية المؤجلة (On Submit): إنشاء أي صنف جديد قادم من دليل السوق في جدول products قبل إدراج الدفعات
+    const existingProducts = get().products;
+    const existingIds = new Set(existingProducts.map((p) => p.id));
+    const existingBarcodes = new Set(
+      existingProducts.map((p) => p.barcode.trim().toLowerCase()),
+    );
+    const promotedById = new Map<string, ProductEntity>();
+    const resolvedLines = [];
+
+    for (const line of lines) {
+      const prod = line.product;
+
+      // في حال تكرار نفس الصنف الجديد بأكثر من تشغيلة في نفس الفاتورة
+      const alreadyPromoted = promotedById.get(prod.id);
+      if (alreadyPromoted) {
+        resolvedLines.push({ ...line, product: alreadyPromoted });
+        continue;
+      }
+
+      if (existingIds.has(prod.id)) {
+        resolvedLines.push(line);
+        continue;
+      }
+
+      const cleanBc = prod.barcode.trim();
+      const safeBarcode =
+        cleanBc && !existingBarcodes.has(cleanBc.toLowerCase())
+          ? cleanBc
+          : `CAT-${prod.catalogSourceId ?? prod.id.slice(0, 8)}`;
+
+      const initialPackPrice =
+        line.newPackSalePrice > 0
+          ? line.newPackSalePrice
+          : prod.packPrice > 0
+            ? prod.packPrice
+            : line.purchasePricePerPack;
+
+      const persistedProduct: ProductEntity = {
+        ...prod,
+        barcode: safeBarcode,
+        packPrice: Number(initialPackPrice.toFixed(2)),
+        weightedCostPrice: Number(line.purchasePricePerPack.toFixed(2)),
+        stockPacks: 0,
+        stockLooseStrips: 0,
+        batches: [],
+      };
+
+      await productRepo.upsertProduct(persistedProduct);
+      existingIds.add(persistedProduct.id);
+      existingBarcodes.add(persistedProduct.barcode.toLowerCase());
+      promotedById.set(prod.id, persistedProduct);
+
+      resolvedLines.push({ ...line, product: persistedProduct });
+    }
+
     const useCase = new AddPurchaseWithBonusUseCase(
       productRepo,
       batchRepo,
@@ -129,7 +252,7 @@ export const createInventoryPurchaseSlice: PosSlice<InventoryPurchaseSlice> = (
       supplierName,
       supplierInvoiceNumber,
       paymentMode,
-      lines,
+      resolvedLines,
       purchaseOrderId,
     );
 
@@ -318,10 +441,18 @@ export const createInventoryPurchaseSlice: PosSlice<InventoryPurchaseSlice> = (
     const currentUser = get().currentUser;
     const createdOrders: PurchaseOrderEntity[] = [];
 
+    const { resolvedByIncomingId: resolvedProductsMap, refreshedProducts } =
+      await promoteMissingCatalogProducts(
+        validDrafts.flatMap((d) => d.items.map((it) => it.product)),
+        get().products,
+      );
+    if (refreshedProducts) set({ products: refreshedProducts });
+
     for (let idx = 0; idx < validDrafts.length; idx++) {
       const draft = validDrafts[idx];
       const orderItems: PurchaseOrderItemEntity[] = draft.items.map(
-        ({ product, orderedPacks }) => {
+        ({ product: rawProduct, orderedPacks }) => {
+          const product = resolvedProductsMap.get(rawProduct.id) ?? rawProduct;
           const safeQty = Math.max(1, Math.round(orderedPacks));
           const unitCost = Number(product.weightedCostPrice || 0);
           return {
@@ -430,13 +561,26 @@ export const createInventoryPurchaseSlice: PosSlice<InventoryPurchaseSlice> = (
       })
       .filter((item) => item.orderedPacks > 0);
 
+    let resolvedAddedMap = new Map<string, ProductEntity>();
+    if (addedItems.length > 0) {
+      const { resolvedByIncomingId, refreshedProducts } =
+        await promoteMissingCatalogProducts(
+          addedItems.map((it) => it.product),
+          get().products,
+        );
+      resolvedAddedMap = resolvedByIncomingId;
+      if (refreshedProducts) set({ products: refreshedProducts });
+    }
     // إضافة الأصناف الحرة الجديدة إلى المسودة أو دمج كميتها إذا كانت مضافة مسبقاً
     for (const draftItem of addedItems) {
       const safeQty = Math.max(0, Math.round(draftItem.orderedPacks));
       if (safeQty <= 0) continue;
 
+      const resolvedProduct =
+        resolvedAddedMap.get(draftItem.product.id) ?? draftItem.product;
+
       const existingIdx = nextItems.findIndex(
-        (it) => it.productId === draftItem.product.id,
+        (it) => it.productId === resolvedProduct.id,
       );
       if (existingIdx !== -1) {
         const mergedQty = nextItems[existingIdx].orderedPacks + safeQty;
@@ -448,13 +592,13 @@ export const createInventoryPurchaseSlice: PosSlice<InventoryPurchaseSlice> = (
           ),
         };
       } else {
-        const unitCost = Number(draftItem.product.weightedCostPrice || 0);
+        const unitCost = Number(resolvedProduct.weightedCostPrice || 0);
         nextItems.push({
           id: `poi-${uuidv4().slice(0, 8)}`,
-          productId: draftItem.product.id,
-          productName: draftItem.product.name,
-          scientificName: draftItem.product.scientificName,
-          barcode: draftItem.product.barcode,
+          productId: resolvedProduct.id,
+          productName: resolvedProduct.name,
+          scientificName: resolvedProduct.scientificName,
+          barcode: resolvedProduct.barcode,
           orderedPacks: safeQty,
           receivedPacks: 0,
           estimatedUnitCost: unitCost,

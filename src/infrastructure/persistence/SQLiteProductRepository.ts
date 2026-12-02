@@ -40,8 +40,8 @@ export class SQLiteProductRepository implements IProductRepository {
       `INSERT INTO products (
         id, barcode, name, scientific_name, category, pack_price,
         weighted_cost_price, strips_per_pack, stock_packs, stock_loose_strips,
-        min_limit, is_controlled, branch_id, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+        min_limit, is_controlled, branch_id, updated_at, catalog_source_id
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
       ON CONFLICT(barcode) DO UPDATE SET
         name = excluded.name,
         scientific_name = excluded.scientific_name,
@@ -53,7 +53,8 @@ export class SQLiteProductRepository implements IProductRepository {
         stock_loose_strips = excluded.stock_loose_strips,
         min_limit = excluded.min_limit,
         is_controlled = excluded.is_controlled,
-        updated_at = excluded.updated_at;`,
+        updated_at = excluded.updated_at,
+        catalog_source_id = COALESCE(excluded.catalog_source_id, products.catalog_source_id);`,
       [
         product.id,
         product.barcode,
@@ -69,6 +70,7 @@ export class SQLiteProductRepository implements IProductRepository {
         product.isControlled ? 1 : 0,
         product.branchId || CURRENT_BRANCH_ID,
         now,
+        product.catalogSourceId ?? null,
       ],
     );
 
@@ -146,6 +148,10 @@ export class SQLiteProductRepository implements IProductRepository {
           return {
             id,
             barcode: String(r.barcode),
+            catalogSourceId:
+              r.catalog_source_id != null
+                ? Number(r.catalog_source_id)
+                : undefined,
             name: String(r.name),
             scientificName: String(r.scientific_name),
             category: String(r.category || "عام"),
@@ -368,24 +374,24 @@ export class SQLiteProductRepository implements IProductRepository {
 
           await sqliteRaw.execute(
             `INSERT INTO products (
-            id, barcode, name, scientific_name, category,
-            pack_price, weighted_cost_price, strips_per_pack,
-            stock_packs, stock_loose_strips, min_limit,
-            is_controlled, branch_id, updated_at, catalog_source_id
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-          ON CONFLICT(barcode) DO UPDATE SET
-            name = excluded.name,
-            scientific_name = excluded.scientific_name,
-            category = excluded.category,
-            pack_price = excluded.pack_price,
-            weighted_cost_price = excluded.weighted_cost_price,
-            strips_per_pack = excluded.strips_per_pack,
-            stock_packs = excluded.stock_packs,
-            stock_loose_strips = excluded.stock_loose_strips,
-            min_limit = excluded.min_limit,
-            is_controlled = excluded.is_controlled,
-            updated_at = excluded.updated_at,
-            catalog_source_id = COALESCE(excluded.catalog_source_id, products.catalog_source_id);`,
+              id, barcode, name, scientific_name, category,
+              pack_price, weighted_cost_price, strips_per_pack,
+              stock_packs, stock_loose_strips, min_limit,
+              is_controlled, branch_id, updated_at, catalog_source_id
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+            ON CONFLICT(barcode) DO UPDATE SET
+              name = excluded.name,
+              scientific_name = excluded.scientific_name,
+              category = excluded.category,
+              pack_price = excluded.pack_price,
+              weighted_cost_price = excluded.weighted_cost_price,
+              strips_per_pack = excluded.strips_per_pack,
+              stock_packs = excluded.stock_packs,
+              stock_loose_strips = excluded.stock_loose_strips,
+              min_limit = excluded.min_limit,
+              is_controlled = excluded.is_controlled,
+              updated_at = excluded.updated_at,
+              catalog_source_id = COALESCE(excluded.catalog_source_id, products.catalog_source_id);`,
             [
               effectiveProductId,
               product.barcode,

@@ -4,7 +4,9 @@ import { PurchaseOrderLineDraftInput } from "../../../../application/store/store
 import {
   ProductEntity,
   PurchaseOrderEntity,
+  MarketCatalogItemEntity,
 } from "../../../../domain/entities";
+import { MarketCatalogService } from "../../../../infrastructure/db/MarketCatalogService";
 import { ProductQuickPicker } from "../../common/ProductQuickPicker";
 import { useCurrency } from "../../../hooks/useCurrency";
 import { DISPATCH_CHANNEL_LABELS } from "./purchaseOrders.config";
@@ -101,6 +103,28 @@ export const PurchaseOrderExpandedRow: React.FC<Props> = ({
       }
       return [{ product, orderedPacks: 1 }, ...prev];
     });
+  };
+  const handleSelectCatalogItemForDraft = (item: MarketCatalogItemEntity) => {
+    const existingAdded = draftAddedItems.find(
+      (it) => it.product.catalogSourceId === item.sourceId,
+    );
+    if (existingAdded) {
+      handleAddFreeProductToEditingDraft(existingAdded.product);
+      return;
+    }
+
+    const rawBc = item.primaryBarcode?.trim().toLowerCase() || "";
+    const hasBarcodeCollision =
+      rawBc.length > 0 &&
+      (products.some((p) => p.barcode.trim().toLowerCase() === rawBc) ||
+        draftAddedItems.some(
+          (it) => it.product.barcode.trim().toLowerCase() === rawBc,
+        ));
+
+    const tempProduct = MarketCatalogService.toNewProductEntity(item, {
+      barcode: hasBarcodeCollision ? `CAT-${item.sourceId}` : undefined,
+    });
+    handleAddFreeProductToEditingDraft(tempProduct);
   };
 
   const handleSaveOrderEdits = async () => {
@@ -216,6 +240,8 @@ export const PurchaseOrderExpandedRow: React.FC<Props> = ({
               <ProductQuickPicker
                 products={products}
                 onSelectProduct={handleAddFreeProductToEditingDraft}
+                enableMarketCatalog
+                onSelectCatalogItem={handleSelectCatalogItemForDraft}
                 showCost={canViewCost}
                 enableBarcodeScanner={isEditing}
                 enableF2Shortcut={isEditing}
