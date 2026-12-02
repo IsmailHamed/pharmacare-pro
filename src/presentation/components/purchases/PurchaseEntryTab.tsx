@@ -93,14 +93,13 @@ export const PurchaseEntryTab: React.FC<Props> = ({
 
   const updateLinesState = useCallback(
     (updater: (prev: PurchaseDraftLine[]) => PurchaseDraftLine[]) => {
-      setLines((prev) => {
-        const next = updater(prev);
-        onLinesCountChange?.(next.length);
-        return next;
-      });
+      setLines(updater);
     },
-    [onLinesCountChange],
+    [],
   );
+  useEffect(() => {
+    onLinesCountChange?.(lines.length);
+  }, [lines.length, onLinesCountChange]);
 
   const productsById = useMemo(() => {
     const map = new Map<string, ProductEntity>();

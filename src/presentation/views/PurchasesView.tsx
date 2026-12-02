@@ -13,7 +13,7 @@ import { PurchaseEntryTab } from "../components/purchases/PurchaseEntryTab";
 import { PurchaseOrdersTab } from "../components/purchases/PurchaseOrdersTab";
 import { PurchaseReturnsTab } from "../components/purchases/PurchaseReturnsTab";
 import { PurchaseReportsTab } from "../components/purchases/PurchaseReportsTab";
-
+import { OpenPurchaseOrdersQuickBar } from "../components/purchases/entry/OpenPurchaseOrdersQuickBar";
 export type PurchasesSubTab = "entry" | "orders" | "returns" | "reports";
 
 const PURCHASES_SUB_TAB_META: Record<
@@ -158,17 +158,27 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
       </div>
 
       {activeSubTab === "entry" && (
-        <PurchaseEntryTab
-          products={products}
-          activeSuppliers={activeSuppliers}
-          canViewCost={canViewCost}
-          isScannerActive={isEntryScannerActive}
-          pendingOrder={pendingOrderForInvoice}
-          onClearPendingOrder={() => setPendingOrderForInvoice(null)}
-          onOpenSuppliersModal={() => setShowSuppliersModal(true)}
-          onLinesCountChange={setDraftLinesCount}
-          onSubmitPurchase={createPurchaseWithBonus}
-        />
+        <>
+          <OpenPurchaseOrdersQuickBar
+            purchaseOrders={purchaseOrders}
+            activePendingOrderId={pendingOrderForInvoice?.id ?? null}
+            draftLinesCount={draftLinesCount}
+            canViewCost={canViewCost}
+            onSelectOrder={(order) => setPendingOrderForInvoice(order)}
+            onClearPendingOrder={() => setPendingOrderForInvoice(null)}
+          />
+          <PurchaseEntryTab
+            products={products}
+            activeSuppliers={activeSuppliers}
+            canViewCost={canViewCost}
+            isScannerActive={isEntryScannerActive}
+            pendingOrder={pendingOrderForInvoice}
+            onClearPendingOrder={() => setPendingOrderForInvoice(null)}
+            onOpenSuppliersModal={() => setShowSuppliersModal(true)}
+            onLinesCountChange={setDraftLinesCount}
+            onSubmitPurchase={createPurchaseWithBonus}
+          />
+        </>
       )}
 
       {activeSubTab === "orders" && (
