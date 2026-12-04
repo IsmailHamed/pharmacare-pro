@@ -2,7 +2,9 @@ import React from "react";
 import { CartItemEntity } from "../../../../domain/entities";
 import { parseLasaDisplay } from "../../../../domain/utils/lasaFormatter";
 import { AlertTriangle } from "lucide-react";
-
+import { ColdChainBadge } from "../../common/ColdChainBadge";
+import { formatProductDisplay } from "../../../../domain/utils/catalogDisplayFormatter";
+import { usePosStore } from "../../../../application/store/usePosStore";
 interface Props {
   item: CartItemEntity;
   isActiveForKeyboard: boolean;
@@ -27,7 +29,10 @@ export const CartItemRow: React.FC<Props> = ({
   const lasa = parseLasaDisplay(item.product.name, item.product.category);
   const isLasaRisk =
     lasa.lasaGroupKey.length >= 3 && cartLasaRiskGroups.has(lasa.lasaGroupKey);
-
+  const showSecondaryName = usePosStore(
+    (s) => s.settings.showSecondaryNameInPos ?? true,
+  );
+  const display = formatProductDisplay(item.product);
   return (
     <div
       className={`rounded-lg p-2.5 flex items-center justify-between gap-2 text-xs transition ${
@@ -99,7 +104,7 @@ export const CartItemRow: React.FC<Props> = ({
               🔒 موثق
             </span>
           )}
-
+          {display.isColdChain && <ColdChainBadge size="xs" compact />}
           {isLasaRisk && (
             <span
               title="تحذير LASA: يوجد عياران أو شكلان متشابهان لنفس الدواء في هذه السلة"
@@ -116,6 +121,11 @@ export const CartItemRow: React.FC<Props> = ({
             </span>
           )}
         </div>
+        {showSecondaryName && display.secondaryTitle && (
+          <div className="text-[10.5px] text-sky-300/85 font-medium truncate mt-0.5">
+            {display.secondaryTitle}
+          </div>
+        )}
         <div className="text-[11px] text-slate-400 mt-0.5">
           {item.unitPrice.toFixed(2)} للوحدة
         </div>

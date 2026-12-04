@@ -23,6 +23,10 @@ export const DEFAULT_PHARMACY_SETTINGS: PharmacySettingsEntity = {
   autoBackupIntervalHours: 24,
   autoBackupRetentionCount: 10,
   autoBackupDir: "",
+  dosageLabelSize: "50x30",
+  dosageLabelPrinterName: "",
+  autoOpenDosageLabelModal: false,
+  showSecondaryNameInPos: true,
 };
 
 const normalizeSettings = (
@@ -73,6 +77,13 @@ const normalizeSettings = (
     autoBackupDir: (merged.autoBackupDir || "").trim(),
     lastManualBackupAt: merged.lastManualBackupAt || undefined,
     lastAutoBackupAt: merged.lastAutoBackupAt || undefined,
+    dosageLabelSize:
+      merged.dosageLabelSize === "40x25" || merged.dosageLabelSize === "60x40"
+        ? merged.dosageLabelSize
+        : "50x30",
+    dosageLabelPrinterName: (merged.dosageLabelPrinterName || "").trim(),
+    autoOpenDosageLabelModal: Boolean(merged.autoOpenDosageLabelModal),
+    showSecondaryNameInPos: merged.showSecondaryNameInPos ?? true,
   };
 };
 

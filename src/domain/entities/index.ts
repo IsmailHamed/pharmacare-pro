@@ -1,4 +1,5 @@
 export * from "./Product";
+export * from "./DosageLabel";
 export * from "./Invoice";
 export * from "./Purchase";
 export * from "./PurchaseReturn";

@@ -6,7 +6,6 @@ import React, {
   useEffect,
 } from "react";
 import { usePosStore } from "../../application/store/usePosStore";
-import { ClinicalDecisionUseCase } from "../../application/use-cases/ClinicalDecisionUseCase";
 import {
   buildProductSearchIndex,
   searchProductsFuzzy,
@@ -19,19 +18,25 @@ import { ControlledDrugModal } from "../components/pos/ControlledDrugModal";
 import { AlternativesModal } from "../components/pos/AlternativesModal";
 import { HeldInvoicesBar } from "../components/pos/HeldInvoicesBar";
 import { ThermalReceiptModal } from "../components/pos/ThermalReceiptModal";
+import { DosageLabelModal } from "../components/pos/DosageLabelModal";
 import { InvoicesHistoryModal } from "../components/pos/InvoicesHistoryModal";
 import { ShiftLockOverlay } from "../components/pos/ShiftLockOverlay";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import { useBarcodeScanner } from "../hooks/useBarcodeScanner";
 import { usePosZeroMouseShortcuts } from "../hooks/usePosZeroMouseShortcuts";
 import { useHeldInvoicesShortcuts } from "../hooks/useHeldInvoicesShortcuts";
-import { ProductEntity, DrugInteractionAlert } from "../../domain/entities";
+import {
+  ProductEntity,
+  DrugInteractionAlert,
+  InvoiceEntity,
+} from "../../domain/entities";
 import {
   AlertTriangle,
   Inbox,
   ArrowRightLeft,
   Columns2,
   PanelTop,
+  Tag,
 } from "lucide-react";
 
 // أوضاع عرض نقطة البيع: الوضع المقسوم الكلاسيكي (جدول + سلة) أو وضع البحث المنسدل (سلة موسّعة)
@@ -59,6 +64,9 @@ export const POSView: React.FC = () => {
   const store = usePosStore();
   const [searchQuery, setSearchQuery] = useState("");
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isDosageModalOpen, setIsDosageModalOpen] = useState(false);
+  const [dosageModalInvoice, setDosageModalInvoice] =
+    useState<InvoiceEntity | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   // حالة وضع عرض نقطة البيع (تعتمد الإعداد العام المحفوظ وتستجيب لزر التبديل السريع)
@@ -119,6 +127,7 @@ export const POSView: React.FC = () => {
   const isAnyModalOpen =
     isShiftLocked ||
     isHistoryOpen ||
+    isDosageModalOpen ||
     Boolean(store.pendingControlledItem) ||
     Boolean(store.selectedProductForAlternatives) ||
     Boolean(store.lastPrintedInvoice);
@@ -209,14 +218,35 @@ export const POSView: React.FC = () => {
     [store, isShiftLocked],
   );
 
-  const alternatives = useMemo(() => {
-    if (!store.selectedProductForAlternatives) return [];
-    return ClinicalDecisionUseCase.findAlternatives(
-      store.selectedProductForAlternatives,
-      store.products,
-    );
-  }, [store.selectedProductForAlternatives, store.products]);
+  const handleCloseReceiptModal = useCallback(() => {
+    const closedInvoice = store.lastPrintedInvoice;
+    store.setLastPrintedInvoice(null);
+    if (
+      closedInvoice &&
+      closedInvoice.type === "SALE" &&
+      store.settings.autoOpenDosageLabelModal
+    ) {
+      setDosageModalInvoice(closedInvoice);
+      setIsDosageModalOpen(true);
+    }
+  }, [store]);
+  const handleOpenDosageLabelsFromReceipt = useCallback(
+    (invoice: InvoiceEntity) => {
+      store.setLastPrintedInvoice(null);
+      setDosageModalInvoice(invoice);
+      setIsDosageModalOpen(true);
+    },
+    [store],
+  );
 
+  const handleSaveDefaultDosage = useCallback(
+    async (productId: string, dosageText: string) => {
+      await store.updateProductDetails(productId, {
+        defaultDosage: dosageText,
+      });
+    },
+    [store],
+  );
   const recentSaleInvoices = useMemo(
     () => store.invoices.filter((inv) => inv.type === "SALE").slice(0, 8),
     [store.invoices],
@@ -265,28 +295,44 @@ export const POSView: React.FC = () => {
 
   // زر تبديل وضع العرض المدمج بمحاذاة خانة البحث في كلا الوضعين دون استهلاك ارتفاع إضافي
   const layoutToggleButton = (
-    <button
-      type="button"
-      onClick={handleToggleLayoutMode}
-      title={
-        layoutMode === "split"
-          ? "التبديل إلى وضع البحث المنسدل (إخفاء الجدول وتوسيع السلة على كامل الشاشة)"
-          : "العودة إلى الوضع الكلاسيكي المقسوم (جدول الأدوية + السلة)"
-      }
-      className="shrink-0 h-[42px] px-3 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 hover:border-blue-500/70 text-slate-200 hover:text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
-    >
-      {layoutMode === "split" ? (
-        <>
-          <PanelTop className="w-4 h-4 text-sky-400" />
-          <span className="hidden xl:inline">بحث منسدل</span>
-        </>
-      ) : (
-        <>
-          <Columns2 className="w-4 h-4 text-sky-400" />
-          <span className="hidden xl:inline">عرض مقسوم</span>
-        </>
-      )}
-    </button>
+    <div className="shrink-0 flex items-center gap-1.5">
+      <button
+        type="button"
+        disabled={store.cart.length === 0 || isShiftLocked}
+        onClick={() => {
+          setDosageModalInvoice(null);
+          setIsDosageModalOpen(true);
+        }}
+        title="تصميم وطباعة ملصقات الجرعات الحرارية لأصناف السلة"
+        className="h-[42px] px-3 rounded-xl border border-sky-700/70 bg-sky-950/50 hover:bg-sky-900/70 disabled:opacity-40 disabled:cursor-not-allowed text-sky-200 hover:text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
+      >
+        <Tag className="w-4 h-4 text-sky-400" />
+        <span className="hidden xl:inline">ملصقات الجرعات</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={handleToggleLayoutMode}
+        title={
+          layoutMode === "split"
+            ? "التبديل إلى وضع البحث المنسدل (إخفاء الجدول وتوسيع السلة على كامل الشاشة)"
+            : "العودة إلى الوضع الكلاسيكي المقسوم (جدول الأدوية + السلة)"
+        }
+        className="h-[42px] px-3 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 hover:border-blue-500/70 text-slate-200 hover:text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
+      >
+        {layoutMode === "split" ? (
+          <>
+            <PanelTop className="w-4 h-4 text-sky-400" />
+            <span className="hidden xl:inline">بحث منسدل</span>
+          </>
+        ) : (
+          <>
+            <Columns2 className="w-4 h-4 text-sky-400" />
+            <span className="hidden xl:inline">عرض مقسوم</span>
+          </>
+        )}
+      </button>
+    </div>
   );
 
   return (
@@ -428,22 +474,30 @@ export const POSView: React.FC = () => {
           store.addToCart(product, unit, meta)
         }
       />
-
       {/* نافذة البدائل العلمية المتوفرة (F4) */}
       <AlternativesModal
-        targetProduct={store.selectedProductForAlternatives}
-        alternatives={alternatives}
+        product={store.selectedProductForAlternatives}
         onClose={() => store.setSelectedProductForAlternatives(null)}
-        onSelectAlternative={(product, unit) => {
-          store.requestAddToCart(product, unit);
-          store.setSelectedProductForAlternatives(null);
-        }}
       />
 
       {/* نافذة معاينة وطباعة الإيصال الحراري */}
       <ThermalReceiptModal
         invoice={store.lastPrintedInvoice}
-        onClose={() => store.setLastPrintedInvoice(null)}
+        onClose={handleCloseReceiptModal}
+        onOpenDosageLabels={handleOpenDosageLabelsFromReceipt}
+      />
+
+      {/* نافذة تصميم وطباعة ملصقات الجرعات الحرارية */}
+      <DosageLabelModal
+        isOpen={isDosageModalOpen}
+        onClose={() => {
+          setIsDosageModalOpen(false);
+          setDosageModalInvoice(null);
+        }}
+        invoice={dosageModalInvoice}
+        cart={dosageModalInvoice ? undefined : store.cart}
+        customerName={store.customerName}
+        onSaveDefaultDosage={handleSaveDefaultDosage}
       />
 
       {/* نافذة سجل فواتير المبيعات والمرتجعات */}

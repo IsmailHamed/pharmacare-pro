@@ -121,7 +121,7 @@ export const PharmacyIdentitySection: React.FC = () => {
             disabled={!canManageSettings}
             className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-bold px-8 py-3 rounded-xl flex items-center gap-2 shadow-lg transition text-sm"
           >
-            <Save className="w-4 h-4" /> حفظ وتطبيق إعدادات الهوية[cite: 1]
+            <Save className="w-4 h-4" /> حفظ وتطبيق إعدادات الهوية
           </button>
         </div>
       </div>

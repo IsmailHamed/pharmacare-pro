@@ -14,14 +14,24 @@ import {
   printHtmlDocument,
   savePrintPreferences,
 } from "../../../domain/utils/printTemplates";
-import { Printer, Barcode, Receipt, Save, RotateCcw, Eye } from "lucide-react";
+import {
+  Printer,
+  Barcode,
+  Receipt,
+  Save,
+  RotateCcw,
+  Eye,
+  Tag,
+} from "lucide-react";
 
 interface Props {
   onGoToIdentity?: () => void;
 }
 
 export const PrintTemplatesSection: React.FC<Props> = ({ onGoToIdentity }) => {
-  const { settings, currentUser, setNotification } = usePosStore();
+  const { settings, currentUser, updatePharmacySettings, setNotification } =
+    usePosStore();
+
   const { currencySymbol, format } = useCurrency();
   const canManage =
     currentUser?.permissions.canManageSettingsAndBackup ?? false;
@@ -29,7 +39,14 @@ export const PrintTemplatesSection: React.FC<Props> = ({ onGoToIdentity }) => {
   const [prefs, setPrefs] = useState<PrintPreferences>(() =>
     loadPrintPreferences(),
   );
-
+  const [dosageLabelSize, setDosageLabelSize] = useState<
+    "50x30" | "40x25" | "60x40"
+  >(settings.dosageLabelSize ?? "50x30");
+  const [autoOpenDosageLabelModal, setAutoOpenDosageLabelModal] =
+    useState<boolean>(Boolean(settings.autoOpenDosageLabelModal));
+  const [dosageLabelPrinterName, setDosageLabelPrinterName] = useState<string>(
+    settings.dosageLabelPrinterName || "",
+  );
   const sampleBarcode = "628100000501";
   const samplePattern = useMemo(
     () => generateBarcodePattern(sampleBarcode),
@@ -48,9 +65,15 @@ export const PrintTemplatesSection: React.FC<Props> = ({ onGoToIdentity }) => {
   const handleSave = () => {
     if (!canManage) return;
     savePrintPreferences(prefs);
+    updatePharmacySettings({
+      ...settings,
+      dosageLabelSize,
+      autoOpenDosageLabelModal,
+      dosageLabelPrinterName: dosageLabelPrinterName.trim(),
+    });
     setNotification({
       type: "success",
-      message: "تم حفظ قوالب ومقاسات الطباعة الحرارية بنجاح.",
+      message: "تم حفظ قوالب ومقاسات الطباعة الحرارية وملصقات الجرعات بنجاح.",
     });
   };
 
@@ -58,6 +81,15 @@ export const PrintTemplatesSection: React.FC<Props> = ({ onGoToIdentity }) => {
     if (!canManage) return;
     setPrefs(DEFAULT_PRINT_PREFERENCES);
     savePrintPreferences(DEFAULT_PRINT_PREFERENCES);
+    setDosageLabelSize("50x30");
+    setAutoOpenDosageLabelModal(false);
+    setDosageLabelPrinterName("");
+    updatePharmacySettings({
+      ...settings,
+      dosageLabelSize: "50x30",
+      autoOpenDosageLabelModal: false,
+      dosageLabelPrinterName: "",
+    });
     setNotification({
       type: "info",
       message: "تمت استعادة الإعدادات الافتراضية لقوالب الطباعة.",
@@ -602,6 +634,73 @@ export const PrintTemplatesSection: React.FC<Props> = ({ onGoToIdentity }) => {
                 </>
               )}
             </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 3. إعدادات ملصقات الجرعات الحرارية (50x30mm افتراضياً) */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div className="flex items-center justify-between border-b border-slate-800 pb-3 flex-wrap gap-2">
+          <h3 className="font-bold text-white text-sm flex items-center gap-2">
+            <Tag className="w-4 h-4 text-sky-400" />
+            إعدادات ملصقات الجرعات الحرارية (Dosage Labels)
+          </h3>
+          <span className="text-[11px] text-slate-400">
+            تُدرج تلقائياً تنبيه سلسلة التبريد (2–8°م) والاسم الثانوي
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div>
+            <label className="block text-slate-400 text-[11px] mb-1.5">
+              المقاس الافتراضي لملصق الجرعة
+            </label>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(["50x30", "40x25", "60x40"] as const).map((sz) => (
+                <button
+                  key={sz}
+                  type="button"
+                  disabled={!canManage}
+                  onClick={() => setDosageLabelSize(sz)}
+                  className={`py-2 rounded-xl border font-mono font-bold text-[11px] transition disabled:opacity-50 ${
+                    dosageLabelSize === sz
+                      ? "bg-sky-600 border-sky-400 text-white"
+                      : "bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700"
+                  }`}
+                >
+                  {sz}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-slate-400 text-[11px] mb-1.5">
+              طابعة ملصقات صامتة (اختياري)
+            </label>
+            <input
+              type="text"
+              disabled={!canManage}
+              value={dosageLabelPrinterName}
+              onChange={(e) => setDosageLabelPrinterName(e.target.value)}
+              placeholder={settings.thermalPrinterName || "اسم طابعة الملصقات"}
+              className="w-full bg-slate-950 border border-slate-700 focus:border-sky-500 rounded-xl p-2 text-white outline-none disabled:opacity-50"
+            />
+          </div>
+
+          <div className="flex items-end">
+            <label className="w-full flex items-center justify-between gap-2 bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 cursor-pointer select-none">
+              <span className="text-[11px] font-bold text-slate-200">
+                فتح نافذة الملصقات تلقائياً بعد البيع
+              </span>
+              <input
+                type="checkbox"
+                disabled={!canManage}
+                checked={autoOpenDosageLabelModal}
+                onChange={(e) => setAutoOpenDosageLabelModal(e.target.checked)}
+                className="accent-sky-500 w-4 h-4 rounded cursor-pointer disabled:opacity-50"
+              />
+            </label>
           </div>
         </div>
       </div>

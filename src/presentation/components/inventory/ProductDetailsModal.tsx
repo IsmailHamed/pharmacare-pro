@@ -2,6 +2,8 @@ import React, { useEffect, useMemo } from "react";
 import { ProductEntity } from "../../../domain/entities";
 import { usePosStore } from "../../../application/store/usePosStore";
 import { useCurrency } from "../../hooks/useCurrency";
+import { ColdChainBadge } from "../common/ColdChainBadge";
+import { formatProductDisplay } from "../../../domain/utils/catalogDisplayFormatter";
 import {
   X,
   Package,
@@ -14,6 +16,7 @@ import {
   Layers,
   ShieldAlert,
   Trash2,
+  Pencil,
   ArchiveRestore,
 } from "lucide-react";
 
@@ -22,6 +25,7 @@ interface Props {
   isDeadStock?: boolean;
   isChildModalOpen?: boolean;
   onClose: () => void;
+  onEditProduct?: (product: ProductEntity) => void;
   onPrintBarcode: (product: ProductEntity) => void;
   onAdjustStock: (product: ProductEntity, batchId?: string) => void;
 }
@@ -41,6 +45,7 @@ export const ProductDetailsModal: React.FC<Props> = ({
   isDeadStock = false,
   isChildModalOpen = false,
   onClose,
+  onEditProduct,
   onPrintBarcode,
   onAdjustStock,
 }) => {
@@ -72,6 +77,7 @@ export const ProductDetailsModal: React.FC<Props> = ({
   }, [product]);
 
   if (!product) return null;
+  const display = formatProductDisplay(product);
 
   const stripsPerPack = Math.max(1, product.stripsPerPack);
   const stripPrice = Number((product.packPrice / stripsPerPack).toFixed(2));
@@ -122,7 +128,11 @@ export const ProductDetailsModal: React.FC<Props> = ({
               المادة الفعالة:{" "}
               <b className="text-slate-200">{product.scientificName}</b>
             </div>
-
+            {display.secondaryTitle && (
+              <div className="text-sky-300/90 text-[11px] font-semibold">
+                الاسم الثانوي: <b>{display.secondaryTitle}</b>
+              </div>
+            )}
             {/* شارات الحالة السريعة */}
             <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
               {product.isControlled && (
@@ -130,6 +140,7 @@ export const ProductDetailsModal: React.FC<Props> = ({
                   <ShieldAlert className="w-3 h-3" /> دواء مراقب / نفسي
                 </span>
               )}
+              {display.isColdChain && <ColdChainBadge size="sm" />}
               {isLowStock && (
                 <span className="inline-flex items-center gap-1 bg-sky-950 border border-sky-700 text-sky-300 text-[10px] font-bold px-2 py-0.5 rounded-full">
                   <AlertTriangle className="w-3 h-3" /> نواقص (حد الطلب:{" "}
@@ -265,6 +276,16 @@ export const ProductDetailsModal: React.FC<Props> = ({
 
           {/* جدول التشغيلات والصلاحيات (FEFO) */}
           <div className="space-y-2">
+            {product.defaultDosage?.trim() && (
+              <div className="bg-sky-950/35 border border-sky-800/70 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-[11px] text-sky-300 font-bold">
+                  الجرعة الافتراضية لملصق الجرعة:
+                </span>
+                <span className="text-xs font-extrabold text-white">
+                  {product.defaultDosage.trim()}
+                </span>
+              </div>
+            )}
             <div className="flex items-center justify-between">
               <h4 className="font-bold text-slate-200 flex items-center gap-1.5">
                 <Layers className="w-4 h-4 text-sky-400" />
@@ -406,6 +427,20 @@ export const ProductDetailsModal: React.FC<Props> = ({
               <Barcode className="w-4 h-4" />
               طباعة لصاقة باركود
             </button>
+            {onEditProduct && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = product;
+                  onClose();
+                  onEditProduct(target);
+                }}
+                className="px-3 py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600 border border-amber-600/60 text-amber-300 hover:text-white font-bold text-[11px] inline-flex items-center gap-1 transition"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                تعديل الصنف
+              </button>
+            )}
           </div>
 
           <button

@@ -29,7 +29,10 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
-    "resources": ["resources/syria_catalog.db"],
+    "resources": [
+      "resources/syria_catalog.db",
+      "resources/drug_interactions.db"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
