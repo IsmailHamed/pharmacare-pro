@@ -1,5 +1,6 @@
 import {
   BatchEntity,
+  CartItemEntity,
   ControlledDrugMeta,
   ProductEntity,
 } from "../../../domain/entities";
@@ -91,6 +92,33 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
   };
 
   /**
+   * تحديث تنبيهات التداخلات الدوائية عبر قاعدة البيانات (SQLite) مع حماية ضد تداخل الاستعلامات المتتابعة
+   */
+  const refreshInteractionAlerts = (
+    updatedCart: CartItemEntity[],
+    prevAlertsCount: number,
+    suppressSound = false,
+  ): void => {
+    if (updatedCart.length < 2) {
+      set({ interactionAlerts: [] });
+      return;
+    }
+
+    void ClinicalDecisionUseCase.detectDrugInteractionsAsync(updatedCart).then(
+      (alerts) => {
+        // تجاهل النتيجة إذا تغيّرت السلة أثناء انتظار الاستعلام
+        if (get().cart !== updatedCart) return;
+
+        set({ interactionAlerts: alerts });
+
+        if (!suppressSound && alerts.length > prevAlertsCount) {
+          SoundFeedbackService.playWarningBuzzer();
+        }
+      },
+    );
+  };
+
+  /**
    * دالة داخلية موحدة لإدراج صنف بالسلة وإطلاق النغمة الصوتية المناسبة دون تداخل
    */
   const insertCartItem = (
@@ -102,24 +130,24 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
     const prevState = get();
     const updatedCart = upsertCartItem(prevState.cart, product, unit, meta);
 
-    const interactionAlerts =
-      ClinicalDecisionUseCase.detectDrugInteractions(updatedCart);
-    const hasNewInteraction =
-      interactionAlerts.length > prevState.interactionAlerts.length;
-
     set({
       cart: updatedCart,
-      interactionAlerts,
       pendingControlledItem: null,
     });
 
-    if (forceWarningSound || hasNewInteraction) {
+    if (forceWarningSound) {
       SoundFeedbackService.playWarningBuzzer();
     } else if (unit === "strip") {
       SoundFeedbackService.playStripAdd();
     } else {
       SoundFeedbackService.playPackAdd();
     }
+
+    refreshInteractionAlerts(
+      updatedCart,
+      prevState.interactionAlerts.length,
+      forceWarningSound,
+    );
   };
 
   return {
@@ -351,11 +379,12 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
         return;
       }
 
-      set({
-        cart: updatedCart,
-        interactionAlerts:
-          ClinicalDecisionUseCase.detectDrugInteractions(updatedCart),
-      });
+      set({ cart: updatedCart });
+      refreshInteractionAlerts(
+        updatedCart,
+        state.interactionAlerts.length,
+        true,
+      );
     },
 
     toggleCartItemUnit: (cartKey) => {
@@ -407,9 +436,6 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
 
       set({
         cart: result.updatedCart,
-        interactionAlerts: ClinicalDecisionUseCase.detectDrugInteractions(
-          result.updatedCart,
-        ),
         notification: {
           type: "info",
           message: `تم تبديل وحدة (${result.productName}) إلى: ${
@@ -417,6 +443,11 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
           } (${formatMoney(result.nextUnitPrice, state.settings.currencySymbol)})`,
         },
       });
+      refreshInteractionAlerts(
+        result.updatedCart,
+        state.interactionAlerts.length,
+        true,
+      );
 
       if (result.nextUnit === "strip") {
         SoundFeedbackService.playStripAdd();
@@ -426,16 +457,16 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
     },
 
     removeFromCart: (cartKey) => {
-      set((state) => {
-        const updatedCart = state.cart.filter(
-          (item) => item.cartKey !== cartKey,
-        );
-        return {
-          cart: updatedCart,
-          interactionAlerts:
-            ClinicalDecisionUseCase.detectDrugInteractions(updatedCart),
-        };
-      });
+      const prevState = get();
+      const updatedCart = prevState.cart.filter(
+        (item) => item.cartKey !== cartKey,
+      );
+      set({ cart: updatedCart });
+      refreshInteractionAlerts(
+        updatedCart,
+        prevState.interactionAlerts.length,
+        true,
+      );
     },
 
     clearCart: () => {
@@ -640,9 +671,6 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
 
       const { invoiceToResume, nextHeldInvoices, swappedLabel, targetIndex } =
         transition;
-      const interactionAlerts = ClinicalDecisionUseCase.detectDrugInteractions(
-        invoiceToResume.items,
-      );
 
       set({
         cart: invoiceToResume.items,
@@ -652,7 +680,7 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
         paymentMode: "CASH",
         splitCashAmount: 0,
         discountPercent: 0,
-        interactionAlerts,
+        interactionAlerts: [],
         heldInvoices: nextHeldInvoices,
         notification: {
           type: "success",
@@ -661,6 +689,8 @@ export const createPosCartSlice: PosSlice<PosCartSlice> = (set, get) => {
             : `تم استئناف فاتورة (${invoiceToResume.customerName}).`,
         },
       });
+
+      refreshInteractionAlerts(invoiceToResume.items, 0, false);
     },
 
     completeCheckout: async () => {

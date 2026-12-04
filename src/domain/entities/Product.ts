@@ -20,6 +20,7 @@ export interface ProductEntity {
   barcode: string;
   catalogSourceId?: number; // معرّف الصنف في الكتالوج المرجعي لتحديث الأسعار مستقبلاً
   name: string;
+  secondaryName?: string; // الاسم الثانوي ثنائي اللغة (عربي/إنجليزي) للعرض والملصقات
   scientificName: string;
   category?: string;
   packPrice: number;
@@ -29,6 +30,8 @@ export interface ProductEntity {
   stockLooseStrips: number;
   minLimit: number;
   isControlled: boolean;
+  isColdChain?: boolean; // وسم سلسلة التبريد (يُحفظ في البراد 2-8°م)
+  defaultDosage?: string; // الجرعة الافتراضية المحفوظة لتسريع طباعة ملصقات الجرعات
   batches: BatchEntity[];
   branchId?: string;
   updatedAt?: string;
@@ -79,6 +82,7 @@ export interface HeldInvoiceEntity {
   items: CartItemEntity[];
   heldAt: string;
 }
+
 /**
  * كيان التداخل الدوائي (Drug-Drug Interaction Alert)
  */
@@ -114,6 +118,8 @@ export interface ControlledDrugLogEntity {
   branchId: string;
 }
 
+export type CatalogPackSizeUnit = "COUNT" | "ML" | "G" | "UNKNOWN" | "";
+
 /**
  * كيان عنصر الكتالوج المرجعي للسوق (Master Market Catalog)
  * يُخزّن في SQLite مع فهرس FTS5 ولا يُحمّل بالكامل في ذاكرة Zustand
@@ -129,11 +135,14 @@ export interface MarketCatalogItemEntity {
   dosageForm: string;
   strength: string;
   packSizeLabel: string;
+  packSizeValue?: number | null;
+  packSizeUnit?: CatalogPackSizeUnit;
   unitsPerPack: number | null;
   manufacturerName: string;
-  category: string; // أدوية | تجميل وعناية | مستلزمات طبية | رعاية أطفال
+  category: string; // أدوية | تجميل وعناية | مستلزمات طبية | رعاية أطفال | عناية شخصية ومتفرقات
   refCostPrice: number; // la_pr
   refSalePrice: number; // pr
   isControlled: boolean;
+  isColdChain?: boolean;
   needsReview: boolean;
 }

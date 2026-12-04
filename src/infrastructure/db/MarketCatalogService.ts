@@ -1,8 +1,13 @@
 import { v4 as uuidv4 } from "uuid";
 import {
+  CatalogPackSizeUnit,
   MarketCatalogItemEntity,
   ProductEntity,
 } from "../../domain/entities/Product";
+import {
+  CatalogDisplayLocale,
+  formatCatalogItemDisplay,
+} from "../../domain/utils/catalogDisplayFormatter";
 import { CURRENT_BRANCH_ID } from "./database";
 import { catalogSqliteRaw, isTauriDesktop } from "./connection";
 
@@ -17,14 +22,30 @@ interface RawCatalogRow {
   dosage_form: string;
   strength: string;
   pack_size_label: string;
+  pack_size_value?: number | null;
+  pack_size_unit?: string | null;
   units_per_pack: number | null;
   manufacturer_name: string;
   category: string;
   ref_cost_price: number;
   ref_sale_price: number;
   is_controlled: number;
+  is_cold_chain?: number;
   needs_review: number;
 }
+
+const normalizePackSizeUnit = (raw?: string | null): CatalogPackSizeUnit => {
+  const upper = (raw || "").trim().toUpperCase();
+  if (
+    upper === "COUNT" ||
+    upper === "ML" ||
+    upper === "G" ||
+    upper === "UNKNOWN"
+  ) {
+    return upper;
+  }
+  return "";
+};
 
 const mapCatalogRow = (row: RawCatalogRow): MarketCatalogItemEntity => ({
   sourceId: Number(row.source_id),
@@ -37,18 +58,24 @@ const mapCatalogRow = (row: RawCatalogRow): MarketCatalogItemEntity => ({
   dosageForm: row.dosage_form || "",
   strength: row.strength || "",
   packSizeLabel: row.pack_size_label || "",
+  packSizeValue:
+    row.pack_size_value != null ? Number(row.pack_size_value) : null,
+  packSizeUnit: normalizePackSizeUnit(row.pack_size_unit),
   unitsPerPack: row.units_per_pack != null ? Number(row.units_per_pack) : null,
   manufacturerName: row.manufacturer_name || "",
   category: row.category || "أدوية",
   refCostPrice: Number(row.ref_cost_price) || 0,
   refSalePrice: Number(row.ref_sale_price) || 0,
   isControlled: Boolean(row.is_controlled),
+  isColdChain: Boolean(row.is_cold_chain),
   needsReview: Boolean(row.needs_review),
 });
 
 export const normalizeCatalogSearchQuery = (raw: string): string => {
   return raw
-    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[ً-ٰٟـ]/g, "")
     .replace(/[أإآ]/g, "ا")
     .replace(/ة/g, "ه")
     .replace(/ى/g, "ي")
@@ -76,6 +103,9 @@ export interface CatalogPromotionOverrides {
   packPrice?: number;
   weightedCostPrice?: number;
   stripsPerPack?: number;
+  isColdChain?: boolean;
+  defaultDosage?: string;
+  locale?: CatalogDisplayLocale;
 }
 
 export const MarketCatalogService = {
@@ -170,11 +200,20 @@ export const MarketCatalogService = {
         ? Number(overrides.packPrice.toFixed(2))
         : fallbackSale;
 
+    const formatted = formatCatalogItemDisplay(item, overrides?.locale ?? "ar");
+    const resolvedName = formatted.fullFormattedName || item.displayName;
+    const resolvedSecondary =
+      formatted.secondaryTitle &&
+      formatted.secondaryTitle.toLowerCase() !== resolvedName.toLowerCase()
+        ? formatted.secondaryTitle
+        : undefined;
+
     return {
       id: overrides?.id || uuidv4(),
       barcode: resolvedBarcode,
       catalogSourceId: item.sourceId,
-      name: item.displayName,
+      name: resolvedName,
+      secondaryName: resolvedSecondary,
       scientificName: item.scientificName || item.arabicName || item.tradeName,
       category: item.category || "أدوية",
       packPrice: safeSale,
@@ -184,6 +223,8 @@ export const MarketCatalogService = {
       stockLooseStrips: 0,
       minLimit: 5,
       isControlled: item.isControlled,
+      isColdChain: overrides?.isColdChain ?? formatted.isColdChain,
+      defaultDosage: overrides?.defaultDosage?.trim() || undefined,
       batches: [],
       branchId: CURRENT_BRANCH_ID,
       updatedAt: new Date().toISOString(),

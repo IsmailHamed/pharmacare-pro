@@ -1,12 +1,16 @@
 import React from "react";
 import { ProductEntity } from "../../../../domain/entities";
 import { InventorySortKey, NearestExpiryInfo } from "./inventoryStock.config";
+import { ColdChainBadge } from "../../common/ColdChainBadge";
+import { formatProductDisplay } from "../../../../domain/utils/catalogDisplayFormatter";
+import { usePosStore } from "../../../../application/store/usePosStore";
 import {
   CheckCircle2,
   ClipboardCheck,
   Clock,
   Eye,
   Flame,
+  Pencil,
   ShieldAlert,
 } from "lucide-react";
 
@@ -20,6 +24,7 @@ interface Props {
   isColumnVisible: (id: InventorySortKey) => boolean;
   setRowRef: (productId: string, el: HTMLTableRowElement | null) => void;
   onOpenDetails: (productId: string) => void;
+  onEditProduct: (product: ProductEntity) => void;
   onAdjustStock: (product: ProductEntity) => void;
 }
 
@@ -36,9 +41,14 @@ export const InventoryStockRow: React.FC<Props> = ({
   isColumnVisible,
   setRowRef,
   onOpenDetails,
+  onEditProduct,
   onAdjustStock,
 }) => {
   const isLowStock = p.stockPacks <= p.minLimit;
+  const showSecondaryName = usePosStore(
+    (s) => s.settings.showSecondaryNameInPos ?? true,
+  );
+  const display = formatProductDisplay(p);
   const profitMarginPercent = (
     ((p.packPrice - p.weightedCostPrice) /
       Math.max(0.01, p.weightedCostPrice)) *
@@ -61,6 +71,7 @@ export const InventoryStockRow: React.FC<Props> = ({
         <td className="py-3 px-3">
           <div className="font-bold text-white flex items-center gap-1.5 flex-wrap">
             <span>{p.name}</span>
+            {display.isColdChain && <ColdChainBadge size="xs" compact />}
             {p.isControlled && (
               <span
                 title="دواء مراقب / نفسي"
@@ -75,6 +86,11 @@ export const InventoryStockRow: React.FC<Props> = ({
               </span>
             )}
           </div>
+          {showSecondaryName && display.secondaryTitle && (
+            <div className="text-[10.5px] text-sky-300/85 font-medium truncate mt-0.5">
+              {display.secondaryTitle}
+            </div>
+          )}
           <div className="text-[10.5px] text-slate-400 mt-0.5 flex items-center gap-2 flex-wrap">
             <span>{p.scientificName}</span>
             <span className="font-mono text-slate-500">• {p.barcode}</span>
@@ -200,6 +216,18 @@ export const InventoryStockRow: React.FC<Props> = ({
           >
             <Eye className="w-3.5 h-3.5 text-amber-400" />
             التفاصيل
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onEditProduct(p);
+            }}
+            title="تعديل بيانات الصنف أو الباركود أو السعر"
+            className="p-1.5 rounded-lg bg-slate-800 hover:bg-amber-600/20 border border-slate-700 hover:border-amber-500/60 text-slate-300 hover:text-amber-300 transition"
+          >
+            <Pencil className="w-3.5 h-3.5" />
           </button>
 
           {canAdjustStock && (

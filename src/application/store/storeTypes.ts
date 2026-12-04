@@ -199,6 +199,26 @@ export interface PosState {
 
   // إجراءات المخزون والتسعير الجماعي وتسوية الجرد
   addNewProduct: (product: Omit<ProductEntity, "id">) => Promise<void>;
+  updateProductDetails: (
+    productId: string,
+    patch: Partial<
+      Pick<
+        ProductEntity,
+        | "barcode"
+        | "name"
+        | "secondaryName"
+        | "scientificName"
+        | "category"
+        | "packPrice"
+        | "weightedCostPrice"
+        | "stripsPerPack"
+        | "minLimit"
+        | "isControlled"
+        | "isColdChain"
+        | "defaultDosage"
+      >
+    >,
+  ) => Promise<void>;
   importProductsBatch: (products: ProductEntity[]) => Promise<number>;
   applyBulkPricing: (
     percentChange: number,

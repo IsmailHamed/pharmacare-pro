@@ -14,6 +14,7 @@ export const productsTable = sqliteTable("products", {
   barcode: text("barcode").notNull().unique(),
   catalogSourceId: integer("catalog_source_id"),
   name: text("name").notNull(),
+  secondaryName: text("secondary_name"),
   scientificName: text("scientific_name").notNull(),
   category: text("category").notNull().default("عام"),
   packPrice: real("pack_price").notNull(),
@@ -25,6 +26,10 @@ export const productsTable = sqliteTable("products", {
   isControlled: integer("is_controlled", { mode: "boolean" })
     .notNull()
     .default(false),
+  isColdChain: integer("is_cold_chain", { mode: "boolean" })
+    .notNull()
+    .default(false),
+  defaultDosage: text("default_dosage"),
 
   // حقول التوسع المستقبلي الصامتة (Multi-Tenancy)
   branchId: text("branch_id").notNull().default("MAIN_BRANCH"),
@@ -323,6 +328,9 @@ export const marketCatalogTable = sqliteTable(
     refCostPrice: real("ref_cost_price").notNull().default(0),
     refSalePrice: real("ref_sale_price").notNull().default(0),
     isControlled: integer("is_controlled", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    isColdChain: integer("is_cold_chain", { mode: "boolean" })
       .notNull()
       .default(false),
     needsReview: integer("needs_review", { mode: "boolean" })

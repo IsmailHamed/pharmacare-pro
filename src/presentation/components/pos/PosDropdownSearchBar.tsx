@@ -14,6 +14,9 @@ import {
 } from "../../../domain/utils/lasaFormatter";
 import { ProductSearchInput } from "../common/ProductSearchInput";
 import { DrugIdentityBadges } from "../common/DrugIdentityBadges";
+import { ColdChainBadge } from "../common/ColdChainBadge";
+import { formatProductDisplay } from "../../../domain/utils/catalogDisplayFormatter";
+import { usePosStore } from "../../../application/store/usePosStore";
 import { CornerDownLeft, Repeat } from "lucide-react";
 
 interface Props {
@@ -55,6 +58,9 @@ export const PosDropdownSearchBar = forwardRef<HTMLInputElement, Props>(
   ) => {
     const [isOpen, setIsOpen] = useState(false);
     const { format } = useCurrency();
+    const showSecondaryName = usePosStore(
+      (s) => s.settings.showSecondaryNameInPos ?? true,
+    );
     const [showEmptyList, setShowEmptyList] = useState(false);
     const [activeIndex, setActiveIndex] = useState(0);
 
@@ -273,7 +279,7 @@ export const PosDropdownSearchBar = forwardRef<HTMLInputElement, Props>(
                   const isLasaRisk =
                     lasa.lasaGroupKey.length >= 3 &&
                     lasaRiskGroups.has(lasa.lasaGroupKey);
-
+                  const display = formatProductDisplay(p);
                   return (
                     <div
                       key={p.id}
@@ -293,16 +299,26 @@ export const PosDropdownSearchBar = forwardRef<HTMLInputElement, Props>(
                             : "hover:bg-slate-800/70"
                       } ${isLasaRisk ? "border-r-2 border-r-amber-500/80" : ""}`}
                     >
-                      {/* هوية الدواء مع شارات العيار والشكل الصيدلاني وتنبيه LASA */}
+                      {/* هوية الدواء مع شارات العيار والشكل الصيدلاني وتنبيه LASA والتبريد */}
                       <div className="min-w-0 flex-1">
-                        <DrugIdentityBadges
-                          name={p.name}
-                          category={p.category}
-                          isControlled={p.isControlled}
-                          isLasaRisk={isLasaRisk}
-                          isTopMatch={isActive}
-                          size="md"
-                        />
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <DrugIdentityBadges
+                            name={p.name}
+                            category={p.category}
+                            isControlled={p.isControlled}
+                            isLasaRisk={isLasaRisk}
+                            isTopMatch={isActive}
+                            size="md"
+                          />
+                          {display.isColdChain && (
+                            <ColdChainBadge size="xs" compact />
+                          )}
+                        </div>
+                        {showSecondaryName && display.secondaryTitle && (
+                          <div className="text-[11px] text-sky-300/85 font-medium mt-0.5 truncate">
+                            {display.secondaryTitle}
+                          </div>
+                        )}
                         <div className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-2 flex-wrap">
                           <span>{p.scientificName}</span>
                           <span className="font-mono text-slate-500">

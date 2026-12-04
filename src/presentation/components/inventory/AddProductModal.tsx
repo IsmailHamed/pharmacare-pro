@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { ProductEntity } from "../../../domain/entities";
-import { X } from "lucide-react";
+import { Snowflake, X } from "lucide-react";
+import { inferIsColdChain } from "../../../domain/utils/catalogDisplayFormatter";
 import { v4 as uuidv4 } from "uuid";
 
 interface Props {
@@ -26,7 +27,16 @@ export const AddProductModal: React.FC<Props> = ({
   const [newBatchNumber, setNewBatchNumber] = useState("BATCH-01");
   const [newExpiryDate, setNewExpiryDate] = useState("2028-06-30");
   const [newIsControlled, setNewIsControlled] = useState(false);
+  const [newSecondaryName, setNewSecondaryName] = useState("");
+  const [newDefaultDosage, setNewDefaultDosage] = useState("");
+  const [newIsColdChain, setNewIsColdChain] = useState(false);
+  const [coldChainTouched, setColdChainTouched] = useState(false);
 
+  const syncAutoColdChain = (nextName: string, nextScientific: string) => {
+    if (!coldChainTouched) {
+      setNewIsColdChain(inferIsColdChain(nextScientific, nextName));
+    }
+  };
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -37,6 +47,7 @@ export const AddProductModal: React.FC<Props> = ({
     await onAddProduct({
       barcode: newBarcode.trim() || `628100${Date.now().toString().slice(-7)}`,
       name: newName.trim(),
+      secondaryName: newSecondaryName.trim() || undefined,
       scientificName: newScientific.trim(),
       category: newCategory.trim() || "عام",
       packPrice: Math.max(0.5, Number(newPackPrice) || 10),
@@ -46,6 +57,8 @@ export const AddProductModal: React.FC<Props> = ({
       stockLooseStrips: 0,
       minLimit: Math.max(1, Number(newMinLimit) || 5),
       isControlled: newIsControlled,
+      isColdChain: newIsColdChain,
+      defaultDosage: newDefaultDosage.trim() || undefined,
       batches:
         packs > 0
           ? [
@@ -62,6 +75,11 @@ export const AddProductModal: React.FC<Props> = ({
     setNewName("");
     setNewScientific("");
     setNewBarcode("");
+    setNewSecondaryName("");
+    setNewDefaultDosage("");
+    setNewIsColdChain(false);
+    setColdChainTouched(false);
+    setNewIsControlled(false);
     onClose();
   };
 
@@ -69,7 +87,7 @@ export const AddProductModal: React.FC<Props> = ({
     <div className="fixed inset-0 bg-black/75 flex items-center justify-center z-50 p-4 text-xs">
       <form
         onSubmit={(e) => void handleSubmit(e)}
-        className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-lg p-5 space-y-3 shadow-2xl"
+        className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 space-y-3 shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
           <h3 className="font-bold text-sm text-white">
@@ -93,7 +111,11 @@ export const AddProductModal: React.FC<Props> = ({
               type="text"
               required
               value={newName}
-              onChange={(e) => setNewName(e.target.value)}
+              onChange={(e) => {
+                const val = e.target.value;
+                setNewName(val);
+                syncAutoColdChain(val, newScientific);
+              }}
               className="w-full bg-slate-800 border border-slate-700 rounded-lg p-2 text-white outline-none"
             />
           </div>
@@ -105,7 +127,11 @@ export const AddProductModal: React.FC<Props> = ({
               type="text"
               required
               value={newScientific}
-              onChange={(e) => setNewScientific(e.target.value)}
+              onChange={(e) => {
+                const val = e.target.value;
+                setNewScientific(val);
+                syncAutoColdChain(newName, val);
+              }}
               className="w-full bg-slate-800 border border-slate-700 rounded-lg p-2 text-white outline-none"
             />
           </div>
@@ -206,6 +232,30 @@ export const AddProductModal: React.FC<Props> = ({
               className="w-full bg-slate-800 border border-slate-700 rounded-lg p-2 text-white font-mono outline-none"
             />
           </div>
+          <div>
+            <label className="block text-slate-400 mb-1">
+              الاسم الثانوي (عربي / إنجليزي)
+            </label>
+            <input
+              type="text"
+              value={newSecondaryName}
+              onChange={(e) => setNewSecondaryName(e.target.value)}
+              placeholder="اختياري — للعرض الثنائي والملصقات"
+              className="w-full bg-slate-800 border border-slate-700 rounded-lg p-2 text-white outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-slate-400 mb-1">
+              الجرعة الافتراضية للملصق
+            </label>
+            <input
+              type="text"
+              value={newDefaultDosage}
+              onChange={(e) => setNewDefaultDosage(e.target.value)}
+              placeholder="مثال: قرص واحد كل 8 ساعات"
+              className="w-full bg-slate-800 border border-slate-700 rounded-lg p-2 text-white outline-none"
+            />
+          </div>
         </div>
 
         <label className="flex items-center gap-2 pt-1 cursor-pointer text-rose-300 font-bold">
@@ -216,7 +266,19 @@ export const AddProductModal: React.FC<Props> = ({
           />
           هذا الصنف دواء مراقب / نفسي (يتطلب توثيق وصفة طبية عند البيع)
         </label>
-
+        <label className="flex items-center gap-2 pt-1 cursor-pointer text-cyan-300 font-bold">
+          <input
+            type="checkbox"
+            checked={newIsColdChain}
+            onChange={(e) => {
+              setColdChainTouched(true);
+              setNewIsColdChain(e.target.checked);
+            }}
+          />
+          <Snowflake className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+          هذا الصنف يتبع سلسلة التبريد (يُحفظ بالبراد 2–8°م ويُطبع تنبيه تلقائي
+          على الملصق)
+        </label>
         <div className="flex gap-2 pt-3">
           <button
             type="submit"

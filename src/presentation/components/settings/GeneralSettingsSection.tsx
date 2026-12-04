@@ -11,6 +11,7 @@ import {
   Save,
   Volume2,
   VolumeX,
+  Languages,
 } from "lucide-react";
 
 const QUICK_CURRENCY_SYMBOLS = ["ل.س", "ر.س", "د.أ", "ج.م", "$", "€"];
@@ -41,6 +42,9 @@ export const GeneralSettingsSection: React.FC = () => {
     settings.soundFeedbackEnabled ?? SoundFeedbackService.isEnabled(),
   );
 
+  const [showSecondaryNameInPos, setShowSecondaryNameInPos] = useState<boolean>(
+    settings.showSecondaryNameInPos ?? true,
+  );
   // تشديد الصلاحية بمبدأ الإغلاق الآمن (Fail-Closed)
   const canManageSettings =
     currentUser?.permissions.canManageSettingsAndBackup ?? false;
@@ -53,6 +57,7 @@ export const GeneralSettingsSection: React.FC = () => {
       settings.defaultPosLayoutMode === "dropdown" ? "dropdown" : "split",
     );
     setSoundFeedbackEnabled(settings.soundFeedbackEnabled ?? true);
+    setShowSecondaryNameInPos(settings.showSecondaryNameInPos ?? true);
   }, [settings]);
 
   const handleSave = (e: React.FormEvent) => {
@@ -65,6 +70,7 @@ export const GeneralSettingsSection: React.FC = () => {
       autoLockMinutes: Math.max(0, Number(autoLockMinutes) || 0),
       defaultPosLayoutMode,
       soundFeedbackEnabled,
+      showSecondaryNameInPos,
     });
   };
 
@@ -250,7 +256,32 @@ export const GeneralSettingsSection: React.FC = () => {
             </label>
           </div>
         </div>
+        {/* 3.5 عرض الاسم الثانوي ثنائي اللغة */}
+        <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-5 flex items-center justify-between flex-wrap gap-4">
+          <div className="space-y-1">
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <Languages className="w-4 h-4 text-sky-400" />
+              عرض الاسم الثانوي ثنائي اللغة (Bilingual Secondary Name)
+            </h3>
+            <p className="text-[11px] text-slate-400">
+              إظهار الاسم الثانوي المقابل (عربي/إنجليزي) أسفل اسم الصنف في شاشة
+              نقطة البيع والسلة والبدائل والمخزون، وضمن ملصقات الجرعات.
+            </p>
+          </div>
 
+          <label className="inline-flex items-center gap-2.5 bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              disabled={!canManageSettings}
+              checked={showSecondaryNameInPos}
+              onChange={(e) => setShowSecondaryNameInPos(e.target.checked)}
+              className="accent-teal-500 w-4 h-4 rounded cursor-pointer disabled:opacity-50"
+            />
+            <span className="font-bold text-xs text-white">
+              {showSecondaryNameInPos ? "مفعّل" : "مخفي"}
+            </span>
+          </label>
+        </div>
         {/* 4. إعداد القفل التلقائي للشاشة عند الخمول */}
         <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-5 flex items-center justify-between flex-wrap gap-4">
           <div className="space-y-1">

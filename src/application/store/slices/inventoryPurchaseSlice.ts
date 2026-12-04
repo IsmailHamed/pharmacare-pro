@@ -759,6 +759,77 @@ export const createInventoryPurchaseSlice: PosSlice<InventoryPurchaseSlice> = (
       },
     });
   },
+  updateProductDetails: async (productId, patch) => {
+    const existing = get().products.find((p) => p.id === productId);
+    if (!existing) return;
+
+    const nextBarcode = (patch.barcode ?? existing.barcode).trim();
+    if (!nextBarcode) {
+      throw new Error("لا يمكن ترك الباركود فارغاً.");
+    }
+
+    const barcodeTaken = get().products.some(
+      (p) =>
+        p.id !== productId &&
+        p.barcode.trim().toLowerCase() === nextBarcode.toLowerCase(),
+    );
+    if (barcodeTaken) {
+      throw new Error(`الباركود (${nextBarcode}) مستخدم بالفعل لصنف آخر.`);
+    }
+    const nextSecondaryName = Object.prototype.hasOwnProperty.call(
+      patch,
+      "secondaryName",
+    )
+      ? patch.secondaryName?.trim() || undefined
+      : existing.secondaryName;
+
+    const nextDefaultDosage = Object.prototype.hasOwnProperty.call(
+      patch,
+      "defaultDosage",
+    )
+      ? patch.defaultDosage?.trim() || undefined
+      : existing.defaultDosage;
+    const updatedProduct: ProductEntity = {
+      ...existing,
+      ...patch,
+      barcode: nextBarcode,
+      name: (patch.name ?? existing.name).trim(),
+      secondaryName: nextSecondaryName,
+      scientificName: (patch.scientificName ?? existing.scientificName).trim(),
+      category: (patch.category ?? existing.category).trim() || "عام",
+      packPrice: Math.max(0.5, Number(patch.packPrice ?? existing.packPrice)),
+      weightedCostPrice: Math.max(
+        0,
+        Number(patch.weightedCostPrice ?? existing.weightedCostPrice),
+      ),
+      stripsPerPack: Math.max(
+        1,
+        Math.floor(Number(patch.stripsPerPack ?? existing.stripsPerPack) || 1),
+      ),
+      minLimit: Math.max(
+        0,
+        Math.floor(Number(patch.minLimit ?? existing.minLimit) || 0),
+      ),
+      isControlled: Boolean(patch.isControlled ?? existing.isControlled),
+      isColdChain: Boolean(patch.isColdChain ?? existing.isColdChain),
+      defaultDosage: nextDefaultDosage,
+      // الحفاظ الصريح على الرصيد والدفعات وربط دليل السوق
+      stockPacks: existing.stockPacks,
+      stockLooseStrips: existing.stockLooseStrips,
+      batches: existing.batches,
+      catalogSourceId: existing.catalogSourceId,
+      updatedAt: new Date().toISOString(),
+    };
+
+    await productRepo.upsertProduct(updatedProduct);
+    await get().loadInitialData();
+    set({
+      notification: {
+        type: "success",
+        message: `تم تحديث بيانات الصنف (${updatedProduct.name}) بنجاح.`,
+      },
+    });
+  },
 
   importProductsBatch: async (importedProducts) => {
     await productRepo.upsertProductsBulk(importedProducts);

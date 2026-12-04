@@ -6,6 +6,9 @@ import {
 } from "../../../domain/utils/lasaFormatter";
 import { ProductSearchInput } from "../common/ProductSearchInput";
 import { DrugIdentityBadges } from "../common/DrugIdentityBadges";
+import { ColdChainBadge } from "../common/ColdChainBadge";
+import { formatProductDisplay } from "../../../domain/utils/catalogDisplayFormatter";
+import { usePosStore } from "../../../application/store/usePosStore";
 import { Repeat } from "lucide-react";
 
 interface Props {
@@ -35,7 +38,9 @@ export const ProductCatalog = forwardRef<HTMLInputElement, Props>(
     ref,
   ) => {
     const hasQuery = searchQuery.trim().length > 0;
-
+    const showSecondaryName = usePosStore(
+      (s) => s.settings.showSecondaryNameInPos ?? true,
+    );
     // اكتشاف مجموعات الأدوية المتشابهة اسماً (LASA) ضمن النتائج المعروضة حالياً
     const lasaRiskGroups = useMemo(
       () => buildLasaRiskGroupSet(products),
@@ -91,7 +96,7 @@ export const ProductCatalog = forwardRef<HTMLInputElement, Props>(
                 const isLasaRisk =
                   lasa.lasaGroupKey.length >= 3 &&
                   lasaRiskGroups.has(lasa.lasaGroupKey);
-
+                const display = formatProductDisplay(p);
                 return (
                   <tr
                     key={p.id}
@@ -108,15 +113,26 @@ export const ProductCatalog = forwardRef<HTMLInputElement, Props>(
                     </td>
 
                     <td className="py-2.5 px-3">
-                      {/* السطر الرئيسي: هوية الدواء وشارات العيارات والشكل الصيدلاني وتنبيه LASA */}
-                      <DrugIdentityBadges
-                        name={p.name}
-                        category={p.category}
-                        isControlled={p.isControlled}
-                        isLasaRisk={isLasaRisk}
-                        isTopMatch={isTopSearchMatch}
-                        size="md"
-                      />
+                      {/* السطر الرئيسي: هوية الدواء وشارات العيارات والشكل الصيدلاني وتنبيه LASA والتبريد */}
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <DrugIdentityBadges
+                          name={p.name}
+                          category={p.category}
+                          isControlled={p.isControlled}
+                          isLasaRisk={isLasaRisk}
+                          isTopMatch={isTopSearchMatch}
+                          size="md"
+                        />
+                        {display.isColdChain && (
+                          <ColdChainBadge size="xs" compact />
+                        )}
+                      </div>
+                      {/* الاسم الثانوي ثنائي اللغة */}
+                      {showSecondaryName && display.secondaryTitle && (
+                        <div className="text-[11px] text-sky-300/85 font-medium mt-0.5 truncate">
+                          {display.secondaryTitle}
+                        </div>
+                      )}
                       {/* السطر الفرعي: المادة الفعالة */}
                       <div className="text-[11px] text-slate-400 mt-0.5">
                         {p.scientificName}

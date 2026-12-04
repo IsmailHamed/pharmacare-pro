@@ -1,6 +1,7 @@
 /**
  * كيان عنصر طابور المزامنة السحابية (Offline-First Sync Queue Record)
  */
+import { DosageLabelSize } from "./DosageLabel";
 export interface SyncQueueItemEntity {
   id: string; // UUID v4
   entityType:
@@ -57,4 +58,9 @@ export interface PharmacySettingsEntity {
   autoBackupDir?: string;
   lastManualBackupAt?: string;
   lastAutoBackupAt?: string;
+  // إعدادات ملصقات الجرعات الحرارية والعرض ثنائي اللغة
+  dosageLabelSize?: DosageLabelSize;
+  dosageLabelPrinterName?: string;
+  autoOpenDosageLabelModal?: boolean;
+  showSecondaryNameInPos?: boolean;
 }

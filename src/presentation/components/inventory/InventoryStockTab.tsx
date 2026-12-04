@@ -13,6 +13,7 @@ import {
 import { usePosStore } from "../../../application/store/usePosStore";
 import { ProductSearchInput } from "../common/ProductSearchInput";
 import { ProductDetailsModal } from "./ProductDetailsModal";
+import { EditProductModal } from "./EditProductModal";
 import { FilterPills } from "../common/table/FilterPills";
 import { useTableSort } from "../common/table/useTableSort";
 import { useTablePagination } from "../common/table/useTablePagination";
@@ -74,11 +75,14 @@ export const InventoryStockTab: React.FC<Props> = ({
   const [filterMode, setFilterMode] = useState<InventoryFilterMode>("ALL");
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
+  const updateProductDetails = usePosStore((s) => s.updateProductDetails);
   const [highlightedProductId, setHighlightedProductId] = useState<
     string | null
   >(null);
   const [detailsProductId, setDetailsProductId] = useState<string | null>(null);
-
+  const [editingProduct, setEditingProduct] = useState<ProductEntity | null>(
+    null,
+  );
   const searchInputRef = useRef<HTMLInputElement>(null);
   const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
 
@@ -243,8 +247,12 @@ export const InventoryStockTab: React.FC<Props> = ({
 
   // اختصارات «صفر ماوس»: F2 أو / للبحث، ↑ و ↓ للتنقل، Enter لفتح بطاقة تفاصيل الدواء
   useEffect(() => {
-    if (Boolean(detailsProduct) || isExternalModalOpen) return;
-
+    if (
+      Boolean(detailsProduct) ||
+      Boolean(editingProduct) ||
+      isExternalModalOpen
+    )
+      return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.altKey || e.metaKey) return;
 
@@ -532,6 +540,10 @@ export const InventoryStockTab: React.FC<Props> = ({
             isColumnVisible={columnsState.isVisible}
             setRowRef={setRowRef}
             onOpenDetails={handleOpenProductDetails}
+            onEditProduct={(prod) => {
+              setHighlightedProductId(prod.id);
+              setEditingProduct(prod);
+            }}
             onAdjustStock={handleQuickAdjustStock}
           />
         ))}
@@ -548,8 +560,18 @@ export const InventoryStockTab: React.FC<Props> = ({
         }
         isChildModalOpen={isExternalModalOpen}
         onClose={() => setDetailsProductId(null)}
+        onEditProduct={(prod) => {
+          setHighlightedProductId(prod.id);
+          setEditingProduct(prod);
+        }}
         onPrintBarcode={onPrintBarcode}
         onAdjustStock={onAdjustStock}
+      />
+      <EditProductModal
+        product={editingProduct}
+        canViewCost={canViewCost}
+        onClose={() => setEditingProduct(null)}
+        onSave={updateProductDetails}
       />
     </>
   );

@@ -136,14 +136,14 @@ export const ReceiptPreviewPane: React.FC<Props> = ({
         {showSplitBreakdown && (
           <div className="pt-1 space-y-0.5 text-[0.88em] text-slate-700 border-t border-dashed border-slate-300">
             <div className="flex justify-between">
-              <span>{isReturn ? "المسترد نقداً:" : "المدفوع نقداً:"}</span>+{" "}
+              <span>{isReturn ? "المسترد نقداً:" : "المدفوع نقداً:"}</span>
               <b className="font-mono">{format(cashAmount)}</b>
             </div>
             <div className="flex justify-between">
               <span>
                 {isReturn ? "المخصوم من الذمم:" : "المتبقي آجل (ذمم):"}
               </span>
-              <b className="font-mono">{format(creditAmount)}</b>{" "}
+              <b className="font-mono">{format(creditAmount)}</b>
             </div>
           </div>
         )}

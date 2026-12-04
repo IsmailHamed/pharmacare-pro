@@ -2,8 +2,11 @@ import Database from "@tauri-apps/plugin-sql";
 import { drizzle } from "drizzle-orm/sqlite-proxy";
 import * as schema from "./schema";
 import { resolveResource } from "@tauri-apps/api/path";
+
 export let sqliteRaw: Database | null = null;
 export let catalogSqliteRaw: Database | null = null;
+export let interactionsSqliteRaw: Database | null = null;
+
 // التحقق مما إذا كان التطبيق يعمل داخل نافذة سطح المكتب Tauri
 export const isTauriDesktop = (): boolean => {
   return (
@@ -34,6 +37,9 @@ const bootstrapSQLiteTables = async (db: Database) => {
       stock_loose_strips INTEGER DEFAULT 0 NOT NULL,
       min_limit INTEGER DEFAULT 5 NOT NULL,
       is_controlled INTEGER DEFAULT 0 NOT NULL,
+      secondary_name TEXT,
+      is_cold_chain INTEGER DEFAULT 0 NOT NULL,
+      default_dosage TEXT,
       branch_id TEXT DEFAULT 'MAIN_BRANCH' NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -207,7 +213,6 @@ const bootstrapSQLiteTables = async (db: Database) => {
     );
   `);
 
-  // جدول المستخدمين (نظام الصلاحيات RBAC)
   await db.execute(`
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
@@ -220,7 +225,6 @@ const bootstrapSQLiteTables = async (db: Database) => {
     );
   `);
 
-  // جدول المستودعات والموردين (دليل المستودعات لطلبيات النواقص والمشتريات)
   await db.execute(`
     CREATE TABLE IF NOT EXISTS suppliers (
       id TEXT PRIMARY KEY NOT NULL,
@@ -234,7 +238,6 @@ const bootstrapSQLiteTables = async (db: Database) => {
     );
   `);
 
-  // جدول أوامر الشراء (Purchase Orders) لتتبع الطلبيات من المسودة حتى الاستلام الجزئي والكلي
   await db.execute(`
     CREATE TABLE IF NOT EXISTS purchase_orders (
       id TEXT PRIMARY KEY NOT NULL,
@@ -261,7 +264,6 @@ const bootstrapSQLiteTables = async (db: Database) => {
     );
   `);
 
-  // جدول جلسات الجرد الفعلي المنظّم (Cycle Stocktake Sessions)
   await db.execute(`
     CREATE TABLE IF NOT EXISTS stocktake_sessions (
       id TEXT PRIMARY KEY NOT NULL,
@@ -290,16 +292,13 @@ const bootstrapSQLiteTables = async (db: Database) => {
     );
   `);
 
-  // ترقية آمنة للأعمدة المضافة إذا كانت قاعدة البيانات منشأة من إصدار أقدم
   const safeAlterStatements = [
-    // أعمدة ربط الوردية وتوثيق المنفّذ في جدول الفواتير (invoices)
     "ALTER TABLE invoices ADD COLUMN shift_id TEXT;",
     "ALTER TABLE invoices ADD COLUMN performed_by_user_id TEXT;",
     "ALTER TABLE invoices ADD COLUMN performed_by_name TEXT;",
     "ALTER TABLE invoices ADD COLUMN return_source_invoice_id TEXT;",
     "ALTER TABLE invoices ADD COLUMN cash_paid_amount REAL;",
     "ALTER TABLE invoices ADD COLUMN credit_amount REAL;",
-    // أعمدة جدول الورديات (shifts)
     "ALTER TABLE shifts ADD COLUMN credit_returns_total REAL NOT NULL DEFAULT 0;",
     "ALTER TABLE shifts ADD COLUMN debt_collections_total REAL NOT NULL DEFAULT 0;",
     "ALTER TABLE shifts ADD COLUMN supplier_payments_total REAL NOT NULL DEFAULT 0;",
@@ -310,17 +309,16 @@ const bootstrapSQLiteTables = async (db: Database) => {
     "ALTER TABLE shifts ADD COLUMN closed_by_user_id TEXT;",
     "ALTER TABLE shifts ADD COLUMN closed_by_name TEXT;",
     "ALTER TABLE shifts ADD COLUMN supplier_refunds_total REAL NOT NULL DEFAULT 0;",
-    // أعمدة توثيق المنفّذ في جدول المصاريف النثرية (cash_expenses)
     "ALTER TABLE cash_expenses ADD COLUMN performed_by_user_id TEXT;",
     "ALTER TABLE cash_expenses ADD COLUMN performed_by_name TEXT;",
-    // أعمدة ربط الوردية وتوثيق المنفّذ في جدول سندات الذمم (ledger_payments)
     "ALTER TABLE ledger_payments ADD COLUMN shift_id TEXT;",
     "ALTER TABLE ledger_payments ADD COLUMN performed_by_user_id TEXT;",
     "ALTER TABLE ledger_payments ADD COLUMN performed_by_name TEXT;",
-    // عمود ربط فاتورة الشراء بأمر الشراء المصدر (purchase_invoices)
     "ALTER TABLE purchase_invoices ADD COLUMN purchase_order_id TEXT;",
-    // عمود ربط الصنف النشط بمعرّفه المرجعي في كتالوج السوق
     "ALTER TABLE products ADD COLUMN catalog_source_id INTEGER;",
+    "ALTER TABLE products ADD COLUMN secondary_name TEXT;",
+    "ALTER TABLE products ADD COLUMN is_cold_chain INTEGER NOT NULL DEFAULT 0;",
+    "ALTER TABLE products ADD COLUMN default_dosage TEXT;",
   ];
   for (const stmt of safeAlterStatements) {
     try {
@@ -330,7 +328,6 @@ const bootstrapSQLiteTables = async (db: Database) => {
     }
   }
 
-  // فهارس عالية الأداء لتسريع البحث بالباركود والاسم والمادة الفعالة وربط الدفعات عند وجود 10,000+ دواء
   await db.execute(
     "CREATE INDEX IF NOT EXISTS idx_products_barcode ON products(barcode);",
   );
@@ -346,35 +343,27 @@ const bootstrapSQLiteTables = async (db: Database) => {
   await db.execute(
     "CREATE INDEX IF NOT EXISTS idx_batches_product_id ON batches(product_id);",
   );
-
-  // فهرس لتسريع البحث عن المستخدم بواسطة الرمز السري (PIN) أثناء تسجيل الدخول
   await db.execute(
     "CREATE INDEX IF NOT EXISTS idx_users_pin_code ON users(pin_code);",
   );
-
-  // فهارس لتسريع البحث وفلترة المستودعات النشطة
   await db.execute(
     "CREATE INDEX IF NOT EXISTS idx_suppliers_name ON suppliers(name);",
   );
   await db.execute(
     "CREATE INDEX IF NOT EXISTS idx_suppliers_is_active ON suppliers(is_active);",
   );
-
-  // فهارس لربط وتسريع استعلامات الفواتير والمصاريف وسندات الذمم حسب الوردية
   await db.execute(
     "CREATE INDEX IF NOT EXISTS idx_invoices_shift_id ON invoices(shift_id);",
   );
   await db.execute(
     "CREATE INDEX IF NOT EXISTS idx_invoices_return_source ON invoices(return_source_invoice_id);",
   );
-
   await db.execute(
     "CREATE INDEX IF NOT EXISTS idx_cash_expenses_shift_id ON cash_expenses(shift_id);",
   );
   await db.execute(
     "CREATE INDEX IF NOT EXISTS idx_ledger_payments_shift_id ON ledger_payments(shift_id);",
   );
-  // فهارس لتسريع تصفية أوامر الشراء وربطها بفواتير الاستلام
   await db.execute(
     "CREATE INDEX IF NOT EXISTS idx_purchase_orders_status ON purchase_orders(status);",
   );
@@ -384,7 +373,6 @@ const bootstrapSQLiteTables = async (db: Database) => {
   await db.execute(
     "CREATE INDEX IF NOT EXISTS idx_purchase_invoices_order_id ON purchase_invoices(purchase_order_id);",
   );
-
   await db.execute(
     "CREATE INDEX IF NOT EXISTS idx_purchase_returns_supplier ON purchase_returns(supplier_name);",
   );
@@ -394,8 +382,6 @@ const bootstrapSQLiteTables = async (db: Database) => {
   await db.execute(
     "CREATE INDEX IF NOT EXISTS idx_purchase_returns_created_at ON purchase_returns(created_at);",
   );
-
-  // فهارس لتسريع استعلام جلسات الجرد الفعلي حسب الحالة والتاريخ
   await db.execute(
     "CREATE INDEX IF NOT EXISTS idx_stocktake_sessions_status ON stocktake_sessions(status);",
   );
@@ -404,7 +390,6 @@ const bootstrapSQLiteTables = async (db: Database) => {
   );
 };
 
-// جسر Drizzle ORM المتصل بـ Tauri SQL Plugin
 export const db = drizzle(
   async (sql, params, method) => {
     if (!sqliteRaw) {
@@ -433,7 +418,6 @@ export const db = drizzle(
 const initMarketCatalogDb = async () => {
   try {
     const rawPath = await resolveResource("resources/syria_catalog.db");
-    // إزالة بادئة \\?\ التي يُرجعها ويندوز أحياناً حتى يعمل رابط sqlx بدون أخطاء
     const cleanPath = rawPath.replace(/^\\\\\?\\/, "");
     catalogSqliteRaw = await Database.load(`sqlite:${cleanPath}`);
     console.log("📚 Market Catalog SQLite (syria_catalog.db) connected.");
@@ -446,6 +430,23 @@ const initMarketCatalogDb = async () => {
   }
 };
 
+const initDrugInteractionsDb = async () => {
+  try {
+    const rawPath = await resolveResource("resources/drug_interactions.db");
+    const cleanPath = rawPath.replace(/^\\\\\?\\/, "");
+    interactionsSqliteRaw = await Database.load(`sqlite:${cleanPath}`);
+    console.log(
+      "🩺 Drug Interactions SQLite (drug_interactions.db) connected.",
+    );
+  } catch (error) {
+    interactionsSqliteRaw = null;
+    console.warn(
+      "⚠️ تعذّر فتح قاعدة التداخلات الدوائية (سيتم استخدام القواعد المدمجة الاحتياطية):",
+      error,
+    );
+  }
+};
+
 export const initDatabase = async () => {
   if (isTauriDesktop()) {
     console.log(
@@ -453,7 +454,7 @@ export const initDatabase = async () => {
     );
     sqliteRaw = await Database.load("sqlite:pharmacare.db");
     await bootstrapSQLiteTables(sqliteRaw);
-    await initMarketCatalogDb();
+    await Promise.all([initMarketCatalogDb(), initDrugInteractionsDb()]);
   } else {
     console.log(
       "🌐 Docker Browser Mode: Running with LocalStorage Persistence...",

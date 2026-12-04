@@ -20,14 +20,20 @@ import {
 import { ReceiptCustomizeBar } from "./receipt/ReceiptCustomizeBar";
 import { ReceiptPreviewPane } from "./receipt/ReceiptPreviewPane";
 import { DEFAULT_DOSAGE, DosageLabelsPane } from "./receipt/DosageLabelsPane";
+import { formatProductDisplay } from "../../../domain/utils/catalogDisplayFormatter";
 import { Printer, Receipt, Tag, X, Zap } from "lucide-react";
 
 interface Props {
   invoice: InvoiceEntity | null;
   onClose: () => void;
+  onOpenDosageLabels?: (invoice: InvoiceEntity) => void;
 }
 
-export const ThermalReceiptModal: React.FC<Props> = ({ invoice, onClose }) => {
+export const ThermalReceiptModal: React.FC<Props> = ({
+  invoice,
+  onClose,
+  onOpenDosageLabels,
+}) => {
   const { settings, currentUser, setNotification } = usePosStore();
   const [activeTab, setActiveTab] = useState<"RECEIPT" | "LABELS">("RECEIPT");
   const [dosageMap, setDosageMap] = useState<Record<string, string>>({});
@@ -57,10 +63,15 @@ export const ThermalReceiptModal: React.FC<Props> = ({ invoice, onClose }) => {
     setShowQuickCustomize(false);
 
     const initialSelection: Record<string, boolean> = {};
+    const initialDosages: Record<string, string> = {};
     invoice.items.forEach((item) => {
       initialSelection[item.cartKey] = true;
+      if (item.product.defaultDosage?.trim()) {
+        initialDosages[item.cartKey] = item.product.defaultDosage.trim();
+      }
     });
     setSelectedLabelKeys(initialSelection);
+    setDosageMap(initialDosages);
   }, [invoice]);
 
   // إغلاق النافذة بزر Escape
@@ -194,12 +205,24 @@ export const ThermalReceiptModal: React.FC<Props> = ({ invoice, onClose }) => {
       pharmacyPhone: settings.phone,
       customerName: invoice.customerName || "عميل نقدي",
       dateText: new Date(invoice.createdAt).toLocaleDateString("ar-SA"),
-      items: selectedItemsForLabels.map((item) => ({
-        productName: item.product.name,
-        unitLabel: item.unit === "pack" ? "علبة" : "شريط",
-        dosageText: getDosageText(item.cartKey),
-        expiryDate: item.product.batches[0]?.expiryDate,
-      })),
+      items: selectedItemsForLabels.map((item) => {
+        const display = formatProductDisplay(item.product);
+        const baseDosage = getDosageText(item.cartKey);
+        const dosageWithColdChain =
+          display.isColdChain && !baseDosage.includes("براد")
+            ? `${baseDosage} • ❄ يُحفظ بالبراد (2–8°م)`
+            : baseDosage;
+
+        return {
+          productName:
+            (settings.showSecondaryNameInPos ?? true) && display.secondaryTitle
+              ? `${display.primaryTitle} (${display.secondaryTitle})`
+              : display.primaryTitle,
+          unitLabel: item.unit === "pack" ? "علبة" : "شريط",
+          dosageText: dosageWithColdChain,
+          expiryDate: item.product.batches[0]?.expiryDate,
+        };
+      }),
       config: labelConfig,
     });
     printHtmlDocument(html);
@@ -350,7 +373,17 @@ export const ThermalReceiptModal: React.FC<Props> = ({ invoice, onClose }) => {
           >
             <Printer className="w-4 h-4" />
           </button>
-
+          {onOpenDosageLabels && invoice.type === "SALE" && (
+            <button
+              type="button"
+              onClick={() => onOpenDosageLabels(invoice)}
+              title="فتح محرر ملصقات الجرعات المتقدم (قوالب سريعة، اسم ثنائي، وتنبيه التبريد)"
+              className="px-3 py-2.5 bg-sky-900/70 hover:bg-sky-700 border border-sky-600/60 text-sky-200 hover:text-white font-bold rounded-xl flex items-center gap-1.5 transition"
+            >
+              <Tag className="w-4 h-4" />
+              <span className="hidden sm:inline">ملصقات متقدمة</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
