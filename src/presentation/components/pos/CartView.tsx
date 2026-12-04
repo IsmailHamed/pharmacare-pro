@@ -114,7 +114,8 @@ export const CartView: React.FC<Props> = ({
       totalHalalas > 0 &&
       splitCashHalalas > 0 &&
       splitCashHalalas < totalHalalas);
-
+  const isCreditCustomerMissing =
+    paymentMode === "CREDIT" && !customerName.trim();
   // المبلغ النقدي المطلوب فعلياً لحاسبة الباقي (كامل الفاتورة في النقدي، أو الجزء النقدي فقط في المختلط)
   const cashTargetTotal =
     invoiceMode === "RETURN" || paymentMode === "CREDIT"
@@ -324,12 +325,15 @@ export const CartView: React.FC<Props> = ({
                 value={customerName}
                 onChange={(e) => onSetCustomerName(e.target.value)}
                 placeholder={
-                  paymentMode === "SPLIT"
-                    ? "اسم العميل (إلزامي للدفع المختلط)"
-                    : "اسم العميل (اختياري)"
+                  paymentMode === "CREDIT"
+                    ? "اسم العميل (إلزامي للدفع الآجل)"
+                    : paymentMode === "SPLIT"
+                      ? "اسم العميل (إلزامي للدفع المختلط)"
+                      : "اسم العميل (اختياري)"
                 }
                 className={`flex-1 bg-slate-800 border rounded-lg px-2.5 py-1.5 text-white outline-none ${
-                  paymentMode === "SPLIT" && !customerName.trim()
+                  (paymentMode === "CREDIT" || paymentMode === "SPLIT") &&
+                  !customerName.trim()
                     ? "border-amber-500/90 focus:border-amber-400"
                     : "border-slate-700 focus:border-blue-500"
                 }`}
@@ -410,7 +414,12 @@ export const CartView: React.FC<Props> = ({
                 <span className="text-slate-500 text-[11px]">%</span>
               </div>
             </div>
-
+            {isCreditCustomerMissing && cart.length > 0 && (
+              <div className="text-[10.5px] text-amber-300 flex items-center gap-1 px-1">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>أدخل اسم العميل لتقييد الفاتورة الآجلة على حسابه.</span>
+              </div>
+            )}
             {/* لوحة تقسيم الدفع المختلط (نقدي + آجل فقط) */}
             {paymentMode === "SPLIT" && (
               <div className="p-2.5 rounded-xl bg-purple-950/35 border border-purple-700/60 space-y-2">

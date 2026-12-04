@@ -76,7 +76,7 @@ export const StatusBar: React.FC<Props> = ({
   );
 
   const isDesktop = isTauriDesktop();
-  const isClinicalNight = clinicalMode === "clinical-night";
+  const isLightMode = clinicalMode === "light";
   const resolvedPrinter = printerName.trim();
   const isPrinterConfigured = resolvedPrinter.length > 0;
 
@@ -283,29 +283,30 @@ export const StatusBar: React.FC<Props> = ({
         )}
 
         {/* زر التبديل السريع للوضع الليلي السريري */}
+        {/* زر التبديل السريع بين الوضع الفاتح والداكن */}
         <button
           type="button"
           onClick={onToggleClinicalMode}
           title={
-            isClinicalNight
-              ? "إيقاف الوضع الليلي السريري والعودة للوضع القياسي"
-              : "تفعيل الوضع الليلي السريري لتخفيف إجهاد العين والوهج أثناء المناوبة الليلية"
+            isLightMode
+              ? "العودة إلى الوضع الداكن القياسي"
+              : "تفعيل الوضع الفاتح (White Theme)"
           }
           className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border font-bold transition ${
-            isClinicalNight
-              ? "bg-amber-950/70 hover:bg-amber-900/70 border-amber-600/80 text-amber-200"
+            isLightMode
+              ? "bg-amber-50 hover:bg-amber-100 border-amber-400 text-amber-800"
               : "bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300"
           }`}
         >
-          {isClinicalNight ? (
+          {isLightMode ? (
             <>
-              <Moon className="w-3.5 h-3.5 text-amber-300" />
-              <span>ليلي سريري</span>
+              <Sun className="w-3.5 h-3.5 text-amber-500" />
+              <span>وضع فاتح</span>
             </>
           ) : (
             <>
-              <Sun className="w-3.5 h-3.5 text-sky-400" />
-              <span>وضع قياسي</span>
+              <Moon className="w-3.5 h-3.5 text-sky-400" />
+              <span>وضع داكن</span>
             </>
           )}
         </button>

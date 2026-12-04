@@ -1,7 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { usePosStore } from "../../../application/store/usePosStore";
 import { useCurrency } from "../../hooks/useCurrency";
-import { InvoiceEntity } from "../../../domain/entities/Invoice";
+import {
+  InvoiceEntity,
+  resolveInvoicePaymentBreakdown,
+} from "../../../domain/entities/Invoice";
 import {
   DEFAULT_DATE_RANGE,
   DateRangeValue,
@@ -43,8 +46,7 @@ interface Props {
 }
 
 type InvoiceTypeFilter = "ALL" | "SALE" | "RETURN";
-type InvoicePaymentFilter = "ALL" | "CASH" | "CREDIT";
-
+type InvoicePaymentFilter = "ALL" | "CASH" | "CREDIT" | "SPLIT";
 // مفاتيح الحقول القابلة للإظهار والإخفاء في بطاقات الفواتير وملف التصدير
 type InvoiceFieldKey =
   | "idAndDate"
@@ -84,7 +86,12 @@ const buildInvoiceExportColumns = (
   {
     columnId: "paymentMode",
     header: "طريقة الدفع",
-    getValue: (inv) => (inv.paymentMode === "CASH" ? "نقدي" : "آجل"),
+    getValue: (inv) =>
+      inv.paymentMode === "CASH"
+        ? "نقدي"
+        : inv.paymentMode === "SPLIT"
+          ? "مختلط"
+          : "آجل",
   },
   {
     columnId: "customerName",
@@ -139,6 +146,7 @@ const PAYMENT_FILTER_OPTIONS: readonly FilterPillOption<InvoicePaymentFilter>[] 
     { id: "ALL", label: "كل طرق الدفع", tone: "slate" },
     { id: "CASH", label: "نقدي", tone: "sky" },
     { id: "CREDIT", label: "آجل (ذمم)", tone: "amber" },
+    { id: "SPLIT", label: "مختلط", tone: "purple" },
   ];
 
 export const InvoicesHistoryModal: React.FC<Props> = ({ isOpen, onClose }) => {
@@ -186,8 +194,17 @@ export const InvoicesHistoryModal: React.FC<Props> = ({ isOpen, onClose }) => {
     const q = searchQuery.trim().toLowerCase();
     return invoices.filter((inv) => {
       if (typeFilter !== "ALL" && inv.type !== typeFilter) return false;
-      if (paymentFilter !== "ALL" && inv.paymentMode !== paymentFilter)
+
+      if (paymentFilter === "CASH" && inv.paymentMode !== "CASH") return false;
+      if (
+        paymentFilter === "CREDIT" &&
+        inv.paymentMode !== "CREDIT" &&
+        inv.paymentMode !== "SPLIT"
+      )
         return false;
+      if (paymentFilter === "SPLIT" && inv.paymentMode !== "SPLIT")
+        return false;
+
       if (!matchesDateRange(inv.createdAt, dateRange)) return false;
 
       if (!q) return true;
@@ -372,6 +389,8 @@ export const InvoicesHistoryModal: React.FC<Props> = ({ isOpen, onClose }) => {
               <>
                 {pagination.visibleItems.map((inv) => {
                   const isSelected = activeInvoice?.id === inv.id;
+                  const { cashAmount, creditAmount } =
+                    resolveInvoicePaymentBreakdown(inv);
                   return (
                     <div
                       key={inv.id}
@@ -405,12 +424,18 @@ export const InvoicesHistoryModal: React.FC<Props> = ({ isOpen, onClose }) => {
                               className={`text-[10px] px-2 py-0.5 rounded-full font-bold flex items-center gap-1 ${
                                 inv.paymentMode === "CASH"
                                   ? "bg-sky-950 text-sky-300 border border-sky-800"
-                                  : "bg-amber-950 text-amber-300 border border-amber-800"
+                                  : inv.paymentMode === "SPLIT"
+                                    ? "bg-purple-950 text-purple-300 border border-purple-800"
+                                    : "bg-amber-950 text-amber-300 border border-amber-800"
                               }`}
                             >
                               {inv.paymentMode === "CASH" ? (
                                 <>
                                   <Banknote className="w-3 h-3" /> نقدي
+                                </>
+                              ) : inv.paymentMode === "SPLIT" ? (
+                                <>
+                                  <CreditCard className="w-3 h-3" /> مختلط
                                 </>
                               ) : (
                                 <>
@@ -449,6 +474,17 @@ export const InvoicesHistoryModal: React.FC<Props> = ({ isOpen, onClose }) => {
                             <div className="text-[10px] text-slate-400">
                               الصافي
                             </div>
+                            {inv.paymentMode === "SPLIT" && (
+                              <div className="text-[10px] font-mono mt-0.5 space-x-1 space-x-reverse">
+                                <span className="text-sky-400">
+                                  نقدي: {cashAmount.toFixed(2)}
+                                </span>
+                                <span className="text-slate-600">|</span>
+                                <span className="text-amber-400">
+                                  آجل: {creditAmount.toFixed(2)}
+                                </span>
+                              </div>
+                            )}
                             <div
                               className={`font-mono font-extrabold text-sm ${
                                 inv.type === "RETURN"
@@ -588,6 +624,35 @@ export const InvoicesHistoryModal: React.FC<Props> = ({ isOpen, onClose }) => {
                       {format(activeInvoice.totalAmount)}
                     </span>
                   </div>
+                  {activeInvoice.paymentMode === "SPLIT" &&
+                    (() => {
+                      const { cashAmount, creditAmount } =
+                        resolveInvoicePaymentBreakdown(activeInvoice);
+                      return (
+                        <div className="pt-1.5 mt-1.5 border-t border-slate-800 space-y-1 text-xs">
+                          <div className="flex justify-between text-sky-300">
+                            <span>
+                              {activeInvoice.type === "RETURN"
+                                ? "المسترد نقداً:"
+                                : "المدفوع نقداً:"}
+                            </span>
+                            <span className="font-mono font-bold">
+                              {cashAmount.toFixed(2)}
+                            </span>
+                          </div>
+                          <div className="flex justify-between text-amber-300">
+                            <span>
+                              {activeInvoice.type === "RETURN"
+                                ? "المخصوم من الذمم:"
+                                : "المتبقي آجل (ذمم):"}
+                            </span>
+                            <span className="font-mono font-bold">
+                              {creditAmount.toFixed(2)}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })()}
                 </div>
 
                 {/* أزرار إعادة الطباعة واسترداد الفاتورة الثابتة في الأسفل */}

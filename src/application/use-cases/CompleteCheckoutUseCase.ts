@@ -117,6 +117,11 @@ export class CompleteCheckoutUseCase {
       cashPaidAmount = totalHalalas / 100;
       creditAmount = 0;
     } else if (paymentMode === "CREDIT") {
+      if (!customerName.trim()) {
+        throw new Error(
+          "في الدفع الآجل يجب إدخال اسم العميل لتقييد الفاتورة على حسابه.",
+        );
+      }
       cashPaidAmount = 0;
       creditAmount = totalHalalas / 100;
     } else {

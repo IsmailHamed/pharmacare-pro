@@ -58,7 +58,7 @@ const normalizeBarcodeQuery = (raw: string): string => {
 export const ProductQuickPicker: React.FC<Props> = ({
   products,
   onSelectProduct,
-  enableMarketCatalog = false,
+  enableMarketCatalog = true,
   onSelectCatalogItem,
   onNotFound,
   placeholder = "امسح الباركود أو ابحث بالاسم والعيار (مثلاً: pan 500 أو اموكس 1g) أو المادة الفعالة لإضافة بند... (F2)",

@@ -183,11 +183,7 @@ export const IncomeStatementTab: React.FC<Props> = ({
               isProfitable ? "text-emerald-400" : "text-rose-400"
             }`}
           >
-            {currencySymbol && (
-              <span className="text-xs font-normal opacity-75 mr-1">
-                {currencySymbol}
-              </span>
-            )}
+            {format(netOperatingProfit)}
           </div>
           <div
             className={`text-[10px] mt-1 font-mono ${
