@@ -47,6 +47,8 @@ export interface ThermalLabelRenderInput {
   expiryDate?: string;
   dosageText?: string;
   copies: number;
+  offsetXMm?: number;
+  offsetYMm?: number;
   config: ThermalLabelConfig;
 }
 

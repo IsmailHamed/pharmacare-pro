@@ -1,4 +1,14 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  DEFAULT_UNIFIED_PRINT_SETTINGS,
+  UnifiedReceiptTemplateSettings,
+} from "../../../domain/entities";
 import {
   InvoiceEntity,
   getInvoicePaymentModeLabel,
@@ -7,21 +17,14 @@ import {
 import { usePosStore } from "../../../application/store/usePosStore";
 import { printThermalReceipt } from "../../../infrastructure/tauri/printer";
 import {
-  LABEL_SIZE_PRESETS,
-  ThermalLabelConfig,
-  ThermalLabelPresetId,
+  DEFAULT_PRINT_PREFERENCES,
   ThermalReceiptConfig,
-  buildDosageLabelsHtml,
   buildInvoiceReceiptHtml,
-  loadPrintPreferences,
   printHtmlDocument,
-  savePrintPreferences,
 } from "../../../domain/utils/printTemplates";
 import { ReceiptCustomizeBar } from "./receipt/ReceiptCustomizeBar";
 import { ReceiptPreviewPane } from "./receipt/ReceiptPreviewPane";
-import { DEFAULT_DOSAGE, DosageLabelsPane } from "./receipt/DosageLabelsPane";
-import { formatProductDisplay } from "../../../domain/utils/catalogDisplayFormatter";
-import { Printer, Receipt, Tag, X, Zap } from "lucide-react";
+import { Printer, Receipt, RotateCcw, Save, Tag, X, Zap } from "lucide-react";
 
 interface Props {
   invoice: InvoiceEntity | null;
@@ -29,134 +32,74 @@ interface Props {
   onOpenDosageLabels?: (invoice: InvoiceEntity) => void;
 }
 
+const toLegacyReceiptConfig = (
+  cfg: UnifiedReceiptTemplateSettings,
+): ThermalReceiptConfig => ({
+  ...DEFAULT_PRINT_PREFERENCES.receipt,
+  paperWidthMm: cfg.paperWidthMm,
+  marginMm: cfg.marginMm,
+  fontScale: cfg.fontScale,
+  showPharmacyHeader: cfg.showPharmacyHeader,
+  showPhone: cfg.showPhone,
+  showCashierName: cfg.showCashierName,
+  showItemDiscount: cfg.showItemDiscount,
+  showBarcodeOnItems: cfg.showBarcodeOnItems,
+});
+
 export const ThermalReceiptModal: React.FC<Props> = ({
   invoice,
   onClose,
   onOpenDosageLabels,
 }) => {
-  const { settings, currentUser, setNotification } = usePosStore();
-  const [activeTab, setActiveTab] = useState<"RECEIPT" | "LABELS">("RECEIPT");
-  const [dosageMap, setDosageMap] = useState<Record<string, string>>({});
-  const [selectedLabelKeys, setSelectedLabelKeys] = useState<
-    Record<string, boolean>
-  >({});
+  const { settings, currentUser, updatePharmacySettings, setNotification } =
+    usePosStore();
+
+  const canManageSettings =
+    currentUser?.permissions.canManageSettingsAndBackup ?? false;
+
+  const savedReceiptSettings = useMemo<UnifiedReceiptTemplateSettings>(
+    () =>
+      settings.printTemplates?.receipt ??
+      DEFAULT_UNIFIED_PRINT_SETTINGS.receipt,
+    [settings.printTemplates?.receipt],
+  );
+
+  const targetPrinterName = (
+    savedReceiptSettings.printerName ||
+    settings.thermalPrinterName ||
+    ""
+  ).trim();
+
+  const [localReceipt, setLocalReceipt] =
+    useState<UnifiedReceiptTemplateSettings>(savedReceiptSettings);
   const [isPrinting, setIsPrinting] = useState(false);
   const [showQuickCustomize, setShowQuickCustomize] = useState(false);
 
-  const [receiptConfig, setReceiptConfig] = useState<ThermalReceiptConfig>(
-    () => loadPrintPreferences().receipt,
-  );
-  const [labelConfig, setLabelConfig] = useState<ThermalLabelConfig>(
-    () => loadPrintPreferences().label,
-  );
-
-  // منع تكرار محاولة الطباعة الصامتة التلقائية لنفس الفاتورة
+  // منع تكرار الطباعة الصامتة التلقائية لنفس الفاتورة
   const autoPrintedInvoiceIdRef = useRef<string | null>(null);
 
-  // تهيئة إعدادات الطباعة وتحديد جميع الأصناف للجرعات عند فتح فاتورة جديدة
+  // مزامنة إعدادات الفاتورة المحفوظة في SQLite عند فتح فاتورة جديدة
   useEffect(() => {
     if (!invoice) return;
-    const savedPrefs = loadPrintPreferences();
-    setReceiptConfig(savedPrefs.receipt);
-    setLabelConfig(savedPrefs.label);
-    setActiveTab("RECEIPT");
+    setLocalReceipt(savedReceiptSettings);
     setShowQuickCustomize(false);
+  }, [invoice, savedReceiptSettings]);
 
-    const initialSelection: Record<string, boolean> = {};
-    const initialDosages: Record<string, string> = {};
-    invoice.items.forEach((item) => {
-      initialSelection[item.cartKey] = true;
-      if (item.product.defaultDosage?.trim()) {
-        initialDosages[item.cartKey] = item.product.defaultDosage.trim();
-      }
-    });
-    setSelectedLabelKeys(initialSelection);
-    setDosageMap(initialDosages);
-  }, [invoice]);
-
-  // إغلاق النافذة بزر Escape
-  useEffect(() => {
-    if (!invoice) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [invoice, onClose]);
-
-  // تنفيذ الطباعة الصامتة التلقائية إذا أوقف المستخدم خيار "معاينة سريعة قبل الطباعة" من الإعدادات
-  useEffect(() => {
-    if (!invoice) return;
-    if (autoPrintedInvoiceIdRef.current === invoice.id) return;
-
-    const savedPrefs = loadPrintPreferences();
-    if (savedPrefs.autoPreviewBeforePrint) return;
-
-    autoPrintedInvoiceIdRef.current = invoice.id;
-    let cancelled = false;
-
-    void (async () => {
-      setIsPrinting(true);
-      const ok = await printThermalReceipt(invoice);
-      if (cancelled) return;
-      setIsPrinting(false);
-
-      if (ok) {
-        setNotification({
-          type: "success",
-          message: `تم إرسال الإيصال (${invoice.id}) بالطباعة الصامتة الفورية إلى الطابعة (${settings.thermalPrinterName}).`,
-        });
-        onClose();
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [invoice, onClose, setNotification, settings.thermalPrinterName]);
-
-  const updateReceiptConfig = (patch: Partial<ThermalReceiptConfig>) => {
-    setReceiptConfig((prev) => {
-      const next = { ...prev, ...patch };
-      const allPrefs = loadPrintPreferences();
-      savePrintPreferences({ ...allPrefs, receipt: next });
-      return next;
-    });
-  };
-
-  const handleSelectLabelPreset = (
-    preset: Exclude<ThermalLabelPresetId, "custom">,
-  ) => {
-    const spec = LABEL_SIZE_PRESETS[preset];
-    setLabelConfig((prev) => {
-      const next: ThermalLabelConfig = {
-        ...prev,
-        preset,
-        widthMm: spec.widthMm,
-        heightMm: spec.heightMm,
-      };
-      const allPrefs = loadPrintPreferences();
-      savePrintPreferences({ ...allPrefs, label: next });
-      return next;
-    });
-  };
-
-  const getDosageText = useCallback(
-    (cartKey: string): string => dosageMap[cartKey] ?? DEFAULT_DOSAGE,
-    [dosageMap],
+  const hasTempChanges = useMemo(
+    () => JSON.stringify(localReceipt) !== JSON.stringify(savedReceiptSettings),
+    [localReceipt, savedReceiptSettings],
   );
 
-  if (!invoice) return null;
+  const legacyReceiptConfig = useMemo(
+    () => toLegacyReceiptConfig(localReceipt),
+    [localReceipt],
+  );
 
-  // مصدر وحيد لنص تذييل الفاتورة من إعدادات هوية الصيدلية
   const resolvedFooter = settings.receiptFooter?.trim() || "";
 
-  const selectedItemsForLabels = invoice.items.filter(
-    (item) => selectedLabelKeys[item.cartKey] !== false,
-  );
-
-  // طباعة الإيصال بالمقاس المحدد (58mm أو 80mm) عبر قالب HTML معزول شاملةً تفصيل الدفع المختلط
-  const handlePrintReceiptFormatted = () => {
+  // طباعة الإيصال بالمقاس والتنسيق المحدد عبر قالب HTML معزول
+  const handlePrintReceiptFormatted = useCallback(() => {
+    if (!invoice) return;
     const { cashAmount, creditAmount } =
       resolveInvoicePaymentBreakdown(invoice);
 
@@ -185,209 +128,262 @@ export const ThermalReceiptModal: React.FC<Props> = ({
       creditAmount,
       footerText: resolvedFooter,
       currencySymbol: settings.currencySymbol,
-      config: receiptConfig,
+      config: legacyReceiptConfig,
     });
     printHtmlDocument(html);
-  };
+  }, [
+    invoice,
+    settings.pharmacyName,
+    settings.address,
+    settings.phone,
+    settings.taxNumber,
+    settings.currencySymbol,
+    currentUser?.name,
+    resolvedFooter,
+    legacyReceiptConfig,
+  ]);
 
-  // طباعة لصاقات الجرعات المحددة فقط بالمقاس الحراري المختار
-  const handlePrintDosageLabels = () => {
-    if (selectedItemsForLabels.length === 0) {
-      setNotification({
-        type: "warning",
-        message: "حدد صنفاً واحداً على الأقل لطباعة لصاقة الجرعة.",
-      });
-      return;
-    }
-
-    const html = buildDosageLabelsHtml({
-      pharmacyName: settings.pharmacyName,
-      pharmacyPhone: settings.phone,
-      customerName: invoice.customerName || "عميل نقدي",
-      dateText: new Date(invoice.createdAt).toLocaleDateString("ar-SA"),
-      items: selectedItemsForLabels.map((item) => {
-        const display = formatProductDisplay(item.product);
-        const baseDosage = getDosageText(item.cartKey);
-        const dosageWithColdChain =
-          display.isColdChain && !baseDosage.includes("براد")
-            ? `${baseDosage} • ❄ يُحفظ بالبراد (2–8°م)`
-            : baseDosage;
-
-        return {
-          productName:
-            (settings.showSecondaryNameInPos ?? true) && display.secondaryTitle
-              ? `${display.primaryTitle} (${display.secondaryTitle})`
-              : display.primaryTitle,
-          unitLabel: item.unit === "pack" ? "علبة" : "شريط",
-          dosageText: dosageWithColdChain,
-          expiryDate: item.product.batches[0]?.expiryDate,
-        };
-      }),
-      config: labelConfig,
-    });
-    printHtmlDocument(html);
-  };
-
-  const handleSilentDirectPrint = async () => {
+  const handleSilentDirectPrint = useCallback(async () => {
+    if (!invoice || isPrinting) return;
     setIsPrinting(true);
-    const ok = await printThermalReceipt(invoice);
-    setIsPrinting(false);
-
-    if (ok) {
-      setNotification({
-        type: "success",
-        message: `تم إرسال الإيصال (${invoice.id}) بالطباعة الصامتة الفورية إلى الطابعة (${settings.thermalPrinterName}).`,
-      });
-      onClose();
-    } else {
-      // الرجوع الآمن لطباعة القالب المعزول بمقاس 58mm/80mm بدلاً من طباعة كامل الشاشة
-      handlePrintReceiptFormatted();
+    try {
+      const ok = await printThermalReceipt(invoice, localReceipt);
+      if (ok) {
+        setNotification({
+          type: "success",
+          message: `تم إرسال الإيصال (${invoice.id}) بالطباعة الصامتة الفورية إلى الطابعة (${targetPrinterName}).`,
+        });
+        onClose();
+      } else {
+        // الرجوع الآمن لطباعة القالب المعزول عند عدم توفر الطابعة الفعلية
+        handlePrintReceiptFormatted();
+      }
+    } finally {
+      setIsPrinting(false);
     }
+  }, [
+    invoice,
+    isPrinting,
+    localReceipt,
+    targetPrinterName,
+    setNotification,
+    onClose,
+    handlePrintReceiptFormatted,
+  ]);
+
+  // اختصارات لوحة المفاتيح: Esc للإغلاق، Ctrl+Enter للطباعة الفورية
+  useEffect(() => {
+    if (!invoice) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        void handleSilentDirectPrint();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [invoice, onClose, handleSilentDirectPrint]);
+
+  // الطباعة الصامتة التلقائية عند تعطيل خيار "معاينة سريعة قبل الطباعة" في SQLite
+  useEffect(() => {
+    if (!invoice) return;
+    if (autoPrintedInvoiceIdRef.current === invoice.id) return;
+    if (savedReceiptSettings.autoPreviewBeforePrint) return;
+
+    autoPrintedInvoiceIdRef.current = invoice.id;
+    let cancelled = false;
+
+    void (async () => {
+      setIsPrinting(true);
+      const ok = await printThermalReceipt(invoice, savedReceiptSettings);
+      if (cancelled) return;
+      setIsPrinting(false);
+
+      if (ok) {
+        setNotification({
+          type: "success",
+          message: `تم إرسال الإيصال (${invoice.id}) بالطباعة الصامتة الفورية إلى الطابعة (${targetPrinterName}).`,
+        });
+        onClose();
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    invoice,
+    savedReceiptSettings,
+    targetPrinterName,
+    onClose,
+    setNotification,
+  ]);
+
+  if (!invoice) return null;
+
+  const handleUpdateTempReceipt = (patch: Partial<ThermalReceiptConfig>) => {
+    setLocalReceipt((prev) => ({
+      ...prev,
+      ...(patch.paperWidthMm !== undefined
+        ? { paperWidthMm: patch.paperWidthMm === 58 ? 58 : 80 }
+        : {}),
+      ...(patch.marginMm !== undefined ? { marginMm: patch.marginMm } : {}),
+      ...(patch.fontScale !== undefined ? { fontScale: patch.fontScale } : {}),
+      ...(patch.showPharmacyHeader !== undefined
+        ? { showPharmacyHeader: patch.showPharmacyHeader }
+        : {}),
+      ...(patch.showPhone !== undefined ? { showPhone: patch.showPhone } : {}),
+      ...(patch.showCashierName !== undefined
+        ? { showCashierName: patch.showCashierName }
+        : {}),
+      ...(patch.showItemDiscount !== undefined
+        ? { showItemDiscount: patch.showItemDiscount }
+        : {}),
+      ...(patch.showBarcodeOnItems !== undefined
+        ? { showBarcodeOnItems: patch.showBarcodeOnItems }
+        : {}),
+    }));
+  };
+
+  const handleSaveAsDefault = () => {
+    if (!canManageSettings) return;
+    const baseTemplates =
+      settings.printTemplates ?? DEFAULT_UNIFIED_PRINT_SETTINGS;
+    updatePharmacySettings({
+      ...settings,
+      thermalPrinterName: localReceipt.printerName || targetPrinterName,
+      printTemplates: {
+        ...baseTemplates,
+        receipt: localReceipt,
+      },
+    });
+    setNotification({
+      type: "success",
+      message: "تم حفظ إعدادات قالب الفاتورة كافتراضي في قاعدة البيانات.",
+    });
   };
 
   return (
-    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4 text-xs">
-      <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl flex flex-col max-h-[92vh]">
-        {/* شريط التبديل بين الفاتورة الحرارية ولصاقة الجرعات */}
-        <div className="p-3 bg-slate-800 border-b border-slate-700 flex items-center justify-between gap-2">
-          <div className="flex gap-2 flex-wrap">
-            <button
-              type="button"
-              onClick={() => setActiveTab("RECEIPT")}
-              className={`px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition ${
-                activeTab === "RECEIPT"
-                  ? "bg-emerald-600 text-white shadow"
-                  : "bg-slate-900 text-slate-400 hover:text-white"
-              }`}
-            >
+    <div
+      className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4 text-xs"
+      onClick={onClose}
+    >
+      <div
+        className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl flex flex-col max-h-[92vh]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* الترويسة */}
+        <div className="p-3.5 bg-slate-950/90 border-b border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 min-w-0 flex-wrap">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-extrabold">
               <Receipt className="w-3.5 h-3.5" />
-              الإيصال الحراري ({receiptConfig.paperWidthMm}mm)
-            </button>
+              الإيصال الحراري (رول {localReceipt.paperWidthMm} مم)
+            </span>
+            <span className="text-[10.5px] text-slate-400 font-mono truncate">
+              {targetPrinterName || "حوار الطباعة"}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {hasTempChanges && (
+              <button
+                type="button"
+                onClick={() => setLocalReceipt(savedReceiptSettings)}
+                title="استعادة الإعدادات المحفوظة"
+                className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10.5px] inline-flex items-center gap-1 transition"
+              >
+                <RotateCcw className="w-3 h-3" />
+                استعادة
+              </button>
+            )}
+            {hasTempChanges && canManageSettings && (
+              <button
+                type="button"
+                onClick={handleSaveAsDefault}
+                className="px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 font-bold text-[10.5px] inline-flex items-center gap-1 transition"
+              >
+                <Save className="w-3 h-3" />
+                حفظ كافتراضي
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setActiveTab("LABELS")}
-              className={`px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition ${
-                activeTab === "LABELS"
-                  ? "bg-sky-600 text-white shadow"
-                  : "bg-slate-900 text-slate-400 hover:text-white"
-              }`}
+              onClick={onClose}
+              title="إغلاق (Esc)"
+              className="text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 p-1.5 rounded-lg transition"
             >
-              <Tag className="w-3.5 h-3.5" />
-              لصاقات الجرعات ({selectedItemsForLabels.length}/
-              {invoice.items.length})
+              <X className="w-4 h-4" />
             </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-slate-400 hover:text-white bg-slate-900 p-1.5 rounded-lg transition"
-          >
-            <X className="w-4 h-4" />
-          </button>
         </div>
 
-        {/* شريط التخصيص السريع للمقاس قبل الطباعة الفعلية */}
+        {/* شريط التخصيص السريع المؤقت للفاتورة */}
         <ReceiptCustomizeBar
-          activeTab={activeTab}
-          receiptConfig={receiptConfig}
-          labelConfig={labelConfig}
+          activeTab="RECEIPT"
+          receiptConfig={legacyReceiptConfig}
+          labelConfig={DEFAULT_PRINT_PREFERENCES.label}
           showQuickCustomize={showQuickCustomize}
           onToggleQuickCustomize={() => setShowQuickCustomize((prev) => !prev)}
-          onUpdateReceiptConfig={updateReceiptConfig}
-          onSelectLabelPreset={handleSelectLabelPreset}
+          onUpdateReceiptConfig={handleUpdateTempReceipt}
+          onSelectLabelPreset={() => {}}
         />
 
-        {/* محتوى المعاينة */}
+        {/* معاينة الفاتورة الحرارية */}
         <div className="p-5 bg-slate-950 flex-1 overflow-y-auto scrollbar-auto-hide flex flex-col items-center">
-          {activeTab === "RECEIPT" ? (
-            <ReceiptPreviewPane
-              invoice={invoice}
-              receiptConfig={receiptConfig}
-              pharmacyName={settings.pharmacyName}
-              address={settings.address}
-              phone={settings.phone}
-              taxNumber={settings.taxNumber}
-              cashierName={invoice.performedByName || currentUser?.name}
-              footerText={resolvedFooter}
-            />
-          ) : (
-            <DosageLabelsPane
-              invoice={invoice}
-              pharmacyName={settings.pharmacyName}
-              labelConfig={labelConfig}
-              selectedLabelKeys={selectedLabelKeys}
-              getDosageText={getDosageText}
-              onToggleItemSelection={(cartKey, nextSelected) =>
-                setSelectedLabelKeys((prev) => ({
-                  ...prev,
-                  [cartKey]: nextSelected,
-                }))
-              }
-              onChangeDosage={(cartKey, text) =>
-                setDosageMap((prev) => ({ ...prev, [cartKey]: text }))
-              }
-            />
-          )}
+          <ReceiptPreviewPane
+            invoice={invoice}
+            receiptConfig={legacyReceiptConfig}
+            pharmacyName={settings.pharmacyName}
+            address={settings.address}
+            phone={settings.phone}
+            taxNumber={settings.taxNumber}
+            cashierName={invoice.performedByName || currentUser?.name}
+            footerText={resolvedFooter}
+          />
         </div>
 
-        {/* أزرار الطباعة الصامتة والمعزولة */}
-        <div className="p-3.5 bg-slate-800 border-t border-slate-700 flex gap-2">
-          {activeTab === "RECEIPT" ? (
-            <button
-              type="button"
-              onClick={() => void handleSilentDirectPrint()}
-              disabled={isPrinting}
-              className="flex-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold py-2.5 rounded-xl flex items-center justify-center gap-1.5 shadow-lg transition"
-            >
-              <Zap className="w-4 h-4" />
-              {isPrinting
-                ? "جاري الإرسال للطابعة..."
-                : `طباعة صامتة مباشرة (${settings.thermalPrinterName})`}
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={selectedItemsForLabels.length === 0}
-              onClick={handlePrintDosageLabels}
-              className="flex-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-bold py-2.5 rounded-xl flex items-center justify-center gap-1.5 shadow-lg transition"
-            >
-              <Printer className="w-4 h-4" />
-              طباعة ({selectedItemsForLabels.length}) لصاقة جرعة (
-              {labelConfig.widthMm}×{labelConfig.heightMm}mm)
-            </button>
-          )}
+        {/* أزرار الطباعة وفتح ملصقات الجرعات الموحّدة */}
+        <div className="p-3.5 bg-slate-950/90 border-t border-slate-800 flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => void handleSilentDirectPrint()}
+            disabled={isPrinting}
+            className="flex-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-extrabold py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 shadow-lg transition"
+          >
+            <Zap className="w-4 h-4" />
+            {isPrinting
+              ? "جاري الإرسال للطابعة..."
+              : `طباعة صامتة (${targetPrinterName || "افتراضي"}) • Ctrl+Enter`}
+          </button>
 
           <button
             type="button"
-            onClick={
-              activeTab === "RECEIPT"
-                ? handlePrintReceiptFormatted
-                : handlePrintDosageLabels
-            }
-            title={
-              activeTab === "RECEIPT"
-                ? `طباعة بالقالب المخصص (${receiptConfig.paperWidthMm}mm)`
-                : "طباعة لصاقات الجرعات المحددة"
-            }
-            className="px-3 py-2.5 bg-slate-700 hover:bg-slate-600 text-slate-200 font-bold rounded-xl flex items-center gap-1 transition"
+            onClick={handlePrintReceiptFormatted}
+            title={`طباعة بالحوار (رول ${localReceipt.paperWidthMm} مم)`}
+            className="px-3 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold rounded-xl flex items-center gap-1 transition"
           >
             <Printer className="w-4 h-4" />
           </button>
+
           {onOpenDosageLabels && invoice.type === "SALE" && (
             <button
               type="button"
               onClick={() => onOpenDosageLabels(invoice)}
-              title="فتح محرر ملصقات الجرعات المتقدم (قوالب سريعة، اسم ثنائي، وتنبيه التبريد)"
-              className="px-3 py-2.5 bg-sky-900/70 hover:bg-sky-700 border border-sky-600/60 text-sky-200 hover:text-white font-bold rounded-xl flex items-center gap-1.5 transition"
+              title="فتح نافذة ملصقات الجرعات الحرارية الموحّدة"
+              className="px-3.5 py-2.5 bg-sky-600/20 hover:bg-sky-600 border border-sky-500/60 text-sky-200 hover:text-white font-bold rounded-xl flex items-center gap-1.5 transition"
             >
               <Tag className="w-4 h-4" />
-              <span className="hidden sm:inline">ملصقات متقدمة</span>
+              <span>ملصقات الجرعات</span>
             </button>
           )}
+
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2.5 bg-slate-700 hover:bg-slate-600 text-slate-200 font-bold rounded-xl transition"
+            className="px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold rounded-xl transition"
           >
             إغلاق
           </button>

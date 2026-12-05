@@ -276,12 +276,13 @@ async fn list_system_printers() -> Result<Vec<String>, String> {
         Ok(vec!["POS-80-Series".to_string()])
     }
 }
-
-/// طباعة الإيصال الحراري (80mm) بشكل صامت ومباشر على طابعة الكاشير دون فتح نافذة المتصفح
+/// طباعة الإيصال الحراري (58mm / 80mm) بشكل صامت ومباشر على طابعة الكاشير
 #[tauri::command]
 async fn print_thermal_receipt_silent(
     printer_name: String,
     receipt_text: String,
+    paper_width_mm: Option<u32>,
+    font_scale: Option<f64>,
 ) -> Result<String, String> {
     #[cfg(target_os = "windows")]
     {
@@ -298,7 +299,13 @@ async fn print_thermal_receipt_silent(
         let file_path_str = temp_path.to_string_lossy().replace("'", "''");
         let clean_printer = printer_name.trim().replace("'", "''");
 
-        // سكربت طباعة مباشر عبر Windows GDI+ PrintDocument يدعم العربية والخطوط المتساوية على ورق 80mm
+        let is_58mm = paper_width_mm.unwrap_or(80) <= 60;
+        let scale = font_scale.unwrap_or(1.0).clamp(0.85, 1.25);
+        let base_font = if is_58mm { 7.8 } else { 9.0 };
+        let resolved_font = (base_font * scale * 10.0).round() / 10.0;
+        let line_step = ((resolved_font * 1.65).max(12.0) * 10.0).round() / 10.0;
+        let right_edge = if is_58mm { 195.0 } else { 270.0 };
+
         let ps_script = format!(
             r#"
             Add-Type -AssemblyName System.Drawing
@@ -306,28 +313,30 @@ async fn print_thermal_receipt_silent(
             $targetPrinter = '{printer}'
             $lines = [System.IO.File]::ReadAllLines($filePath, [System.Text.Encoding]::UTF8)
 
-          if ($targetPrinter -eq '' -or $targetPrinter -match 'PDF|XPS|OneNote|Fax' -or -not ([System.Drawing.Printing.PrinterSettings]::InstalledPrinters -contains $targetPrinter)) {{
-    Write-Output 'PRINTER_SKIPPED'
-    exit 0
-}}
-$doc = New-Object System.Drawing.Printing.PrintDocument
-$doc.PrinterSettings.PrinterName = $targetPrinter
+            if ($targetPrinter -eq '' -or $targetPrinter -match 'PDF|XPS|OneNote|Fax' -or -not ([System.Drawing.Printing.PrinterSettings]::InstalledPrinters -contains $targetPrinter)) {{
+                Write-Output 'PRINTER_SKIPPED'
+                exit 0
+            }}
 
+            $doc = New-Object System.Drawing.Printing.PrintDocument
+            $doc.PrinterSettings.PrinterName = $targetPrinter
             $doc.PrintController = New-Object System.Drawing.Printing.StandardPrintController
 
             $doc.add_PrintPage({{
                 param($sender, $e)
-                $fontRegular = New-Object System.Drawing.Font('Consolas', 9, [System.Drawing.FontStyle]::Bold)
+                $fontRegular = New-Object System.Drawing.Font('Consolas', [float]{font_size}, [System.Drawing.FontStyle]::Bold)
                 $brush = [System.Drawing.Brushes]::Black
                 $format = New-Object System.Drawing.StringFormat
                 $format.Alignment = [System.Drawing.StringAlignment]::Far
 
-                $y = 6
-                $rightEdge = 270
+                $y = [float]6
+                $rightEdge = [float]{right_edge}
+                $lineStep = [float]{line_step}
+                $rectH = [float]($lineStep + 4)
                 foreach ($line in $lines) {{
-                    $rect = New-Object System.Drawing.RectangleF(4, $y, $rightEdge, 18)
+                    $rect = New-Object System.Drawing.RectangleF(4, $y, $rightEdge, $rectH)
                     $e.Graphics.DrawString($line, $fontRegular, $brush, $rect, $format)
-                    $y += 15
+                    $y += $lineStep
                 }}
                 $e.HasMorePages = $false
             }})
@@ -335,7 +344,10 @@ $doc.PrinterSettings.PrinterName = $targetPrinter
             $doc.Print()
             "#,
             file_path = file_path_str,
-            printer = clean_printer
+            printer = clean_printer,
+            font_size = resolved_font,
+            right_edge = right_edge,
+            line_step = line_step
         );
 
         let output = Command::new("powershell")
@@ -349,13 +361,186 @@ $doc.PrinterSettings.PrinterName = $targetPrinter
             return Err(format!("Printer spooler error: {}", err_msg));
         }
 
+        let stdout_str = String::from_utf8_lossy(&output.stdout);
+        if stdout_str.contains("PRINTER_SKIPPED") {
+            return Ok("PRINTER_SKIPPED".to_string());
+        }
+
         Ok("PRINTED_SILENTLY_OK".to_string())
     }
 
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (printer_name, receipt_text);
+        let _ = (printer_name, receipt_text, paper_width_mm, font_scale);
         Ok("SIMULATED_PRINT_OK".to_string())
+    }
+}
+/// طباعة ملصقات الجرعات الحرارية كصور PNG عالية الدقة متعددة الصفحات بمقاس دقيق بالمليمتر ومعايرة إزاحة
+#[tauri::command]
+async fn print_dosage_labels_silent(
+    printer_name: String,
+    label_images_base64: Vec<String>,
+    width_mm: f64,
+    height_mm: f64,
+    offset_x_mm: f64,
+    offset_y_mm: f64,
+) -> Result<String, String> {
+    let clean_printer = printer_name.trim().to_string();
+    if clean_printer.is_empty() {
+        return Err("يرجى تحديد اسم طابعة الملصقات الحرارية أولاً.".to_string());
+    }
+
+    let upper_printer = clean_printer.to_uppercase();
+    if upper_printer.contains("PDF")
+        || upper_printer.contains("XPS")
+        || upper_printer.contains("ONENOTE")
+        || upper_printer.contains("FAX")
+    {
+        return Err(format!(
+            "الطابعة ({}) افتراضية وليست طابعة ملصقات حرارية فعلية.",
+            clean_printer
+        ));
+    }
+
+    let valid_images: Vec<String> = label_images_base64
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    if valid_images.is_empty() {
+        return Err("لا توجد ملصقات صالحة للطباعة.".to_string());
+    }
+
+    let safe_w = width_mm.clamp(15.0, 120.0);
+    let safe_h = height_mm.clamp(15.0, 120.0);
+    let safe_ox = offset_x_mm.clamp(-15.0, 15.0);
+    let safe_oy = offset_y_mm.clamp(-15.0, 15.0);
+
+    #[cfg(target_os = "windows")]
+    {
+        let job_stamp = std::time::SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+
+        let temp_dir = std::env::temp_dir();
+        let printer_file = temp_dir.join(format!("pharmacare_lbl_printer_{}.txt", job_stamp));
+        let images_file = temp_dir.join(format!("pharmacare_lbl_images_{}.b64", job_stamp));
+
+        fs::write(&printer_file, clean_printer.as_bytes())
+            .map_err(|e| format!("Failed to write printer name temp file: {}", e))?;
+        fs::write(&images_file, valid_images.join("\n").as_bytes())
+            .map_err(|e| format!("Failed to write label images temp file: {}", e))?;
+
+        let printer_path_str = printer_file.to_string_lossy().replace('\'', "''");
+        let images_path_str = images_file.to_string_lossy().replace('\'', "''");
+
+        let ps_script = format!(
+            r#"
+            Add-Type -AssemblyName System.Drawing
+            $ErrorActionPreference = 'Stop'
+
+            $targetPrinter = [System.IO.File]::ReadAllText('{printer_path}', [System.Text.Encoding]::UTF8).Trim()
+            $installed = @([System.Drawing.Printing.PrinterSettings]::InstalledPrinters)
+            if ($installed -notcontains $targetPrinter) {{
+                [Console]::Error.WriteLine("PRINTER_NOT_FOUND: $targetPrinter")
+                exit 4
+            }}
+
+            $b64Lines = @([System.IO.File]::ReadAllLines('{images_path}', [System.Text.Encoding]::UTF8) | Where-Object {{ -not [string]::IsNullOrWhiteSpace($_) }})
+            if ($b64Lines.Count -eq 0) {{
+                [Console]::Error.WriteLine('NO_LABELS_TO_PRINT')
+                exit 5
+            }}
+
+            $script:images = New-Object System.Collections.Generic.List[System.Drawing.Image]
+            $streams = New-Object System.Collections.Generic.List[System.IO.MemoryStream]
+            $doc = $null
+
+            try {{
+                foreach ($b64 in $b64Lines) {{
+                    $bytes = [System.Convert]::FromBase64String($b64.Trim())
+                    $ms = New-Object System.IO.MemoryStream(,$bytes)
+                    $streams.Add($ms)
+                    $img = [System.Drawing.Image]::FromStream($ms)
+                    $script:images.Add($img)
+                }}
+
+                $script:wH = [int][Math]::Round(({w_mm} / 25.4) * 100.0)
+                $script:hH = [int][Math]::Round(({h_mm} / 25.4) * 100.0)
+                $script:oxH = [float](({ox_mm} / 25.4) * 100.0)
+                $script:oyH = [float](({oy_mm} / 25.4) * 100.0)
+                $script:pageIdx = 0
+
+                $doc = New-Object System.Drawing.Printing.PrintDocument
+                $doc.PrinterSettings.PrinterName = $targetPrinter
+                $doc.DocumentName = 'PharmaCare Dosage Labels'
+                $doc.PrintController = New-Object System.Drawing.Printing.StandardPrintController
+                $doc.OriginAtMargins = $false
+                $doc.DefaultPageSettings.Landscape = $false
+                $doc.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(0, 0, 0, 0)
+                $doc.DefaultPageSettings.PaperSize = New-Object System.Drawing.Printing.PaperSize('PharmaCareLabel', $script:wH, $script:hH)
+
+                $doc.add_PrintPage({{
+                    param($sender, $e)
+                    $e.Graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+                    $e.Graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+                    $e.Graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::None
+
+                    $img = $script:images[$script:pageIdx]
+                    $destRect = New-Object System.Drawing.RectangleF($script:oxH, $script:oyH, [float]$script:wH, [float]$script:hH)
+                    $e.Graphics.DrawImage($img, $destRect)
+
+                    $script:pageIdx++
+                    $e.HasMorePages = ($script:pageIdx -lt $script:images.Count)
+                }})
+
+                $doc.Print()
+                Write-Output "PRINTED_LABELS_OK:$($script:images.Count)"
+            }}
+            finally {{
+                if ($doc) {{ $doc.Dispose() }}
+                foreach ($img in $script:images) {{ if ($img) {{ $img.Dispose() }} }}
+                foreach ($ms in $streams) {{ if ($ms) {{ $ms.Dispose() }} }}
+            }}
+            "#,
+            printer_path = printer_path_str,
+            images_path = images_path_str,
+            w_mm = safe_w,
+            h_mm = safe_h,
+            ox_mm = safe_ox,
+            oy_mm = safe_oy,
+        );
+
+        let output = Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &ps_script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+
+        let _ = fs::remove_file(&printer_file);
+        let _ = fs::remove_file(&images_file);
+
+        let output = output.map_err(|e| format!("Dosage label print execution failed: {}", e))?;
+
+        if !output.status.success() {
+            let err_msg = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            if err_msg.contains("PRINTER_NOT_FOUND") {
+                return Err(format!(
+                    "الطابعة ({}) غير مثبّتة أو غير متاحة حالياً في ويندوز.",
+                    clean_printer
+                ));
+            }
+            return Err(format!("خطأ في طابعة الملصقات: {}", err_msg));
+        }
+
+        Ok(format!("PRINTED_LABELS_OK:{}", valid_images.len()))
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (safe_w, safe_h, safe_ox, safe_oy);
+        Ok(format!("SIMULATED_LABELS_OK:{}", valid_images.len()))
     }
 }
 
@@ -365,6 +550,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_system_printers,
             print_thermal_receipt_silent,
+            print_dosage_labels_silent,
             get_default_auto_backup_dir,
             save_auto_backup,
             list_auto_backups,
@@ -391,7 +577,21 @@ mod tests {
         let result = tauri::async_runtime::block_on(print_thermal_receipt_silent(
             "Microsoft Print to PDF".to_string(),
             "Test Receipt".to_string(),
+            None,
+            None,
         ));
         assert!(result.is_ok());
+    }
+    #[test]
+    fn test_dosage_labels_silent_rejects_virtual_printer() {
+        let result = tauri::async_runtime::block_on(print_dosage_labels_silent(
+            "Microsoft Print to PDF".to_string(),
+            vec!["AA==".to_string()],
+            50.0,
+            30.0,
+            0.0,
+            0.0,
+        ));
+        assert!(result.is_err());
     }
 }

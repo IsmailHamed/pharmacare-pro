@@ -1,4 +1,8 @@
 import {
+  DEFAULT_UNIFIED_PRINT_SETTINGS,
+  UnifiedReceiptTemplateSettings,
+} from "../../domain/entities";
+import {
   InvoiceEntity,
   getInvoicePaymentModeLabel,
   resolveInvoicePaymentBreakdown,
@@ -12,44 +16,73 @@ export interface TestReceiptPrintResult {
   message: string;
 }
 
-/**
- * تنسيق نص الإيصال الحراري (80mm) ليرسل مباشرة إلى طابعة الكاشير عبر نواة Rust
- */
-export const formatThermalReceiptText = (invoice: InvoiceEntity): string => {
+const resolveReceiptConfig = (
+  override?: Partial<UnifiedReceiptTemplateSettings>,
+): UnifiedReceiptTemplateSettings => {
   const settings = SettingsService.getSettings();
+  const saved =
+    settings.printTemplates?.receipt ?? DEFAULT_UNIFIED_PRINT_SETTINGS.receipt;
+  return { ...saved, ...(override ?? {}) };
+};
+
+/**
+ * تنسيق نص الإيصال الحراري (58mm / 80mm) اعتماداً على إعدادات القالب المحفوظة في SQLite
+ */
+export const formatThermalReceiptText = (
+  invoice: InvoiceEntity,
+  overrideConfig?: Partial<UnifiedReceiptTemplateSettings>,
+): string => {
+  const settings = SettingsService.getSettings();
+  const cfg = resolveReceiptConfig(overrideConfig);
+  const is58mm = cfg.paperWidthMm === 58;
+  const lineWidth = is58mm ? 30 : 40;
+  const divider = "-".repeat(lineWidth);
+  const doubleDivider = "=".repeat(lineWidth);
+
   const currencySuffix = settings.currencySymbol?.trim()
     ? ` ${settings.currencySymbol.trim()}`
     : "";
-  const divider = "----------------------------------------";
-  const doubleDivider = "========================================";
   const dateStr = new Date(invoice.createdAt).toLocaleString("ar-SA");
   const discountVal = (invoice.subtotal * invoice.discountPercent) / 100;
   const { cashAmount, creditAmount } = resolveInvoicePaymentBreakdown(invoice);
   const showSplitBreakdown = cashAmount > 0 && creditAmount > 0;
   const isReturn = invoice.type === "RETURN";
 
-  const lines: string[] = [doubleDivider, `      ${settings.pharmacyName}`];
+  const lines: string[] = [doubleDivider];
 
-  if (settings.address) {
-    lines.push(`   ${settings.address}`);
+  if (cfg.showPharmacyHeader) {
+    lines.push(settings.pharmacyName);
+    if (settings.address) {
+      lines.push(settings.address);
+    }
+    if (settings.taxNumber) {
+      lines.push(`الرقم الضريبي: ${settings.taxNumber}`);
+    }
   }
-  if (settings.phone) {
-    lines.push(`   هاتف: ${settings.phone}`);
-  }
-  if (settings.taxNumber) {
-    lines.push(`   الرقم الضريبي: ${settings.taxNumber}`);
+
+  if (cfg.showPhone && settings.phone) {
+    lines.push(`هاتف: ${settings.phone}`);
   }
 
   lines.push(
     doubleDivider,
-    `رقم الفاتورة : ${invoice.id}`,
-    `التاريخ      : ${dateStr}`,
-    `العميل       : ${invoice.customerName || "عميل نقدي"}`,
-    `النوع / الدفع: ${isReturn ? "مرتجع" : "فاتورة بيع"} (${getInvoicePaymentModeLabel(
+    `الفاتورة : ${invoice.id}`,
+    `التاريخ  : ${dateStr}`,
+    `العميل   : ${invoice.customerName || "عميل نقدي"}`,
+    `الدفع    : ${isReturn ? "مرتجع" : "بيع"} (${getInvoicePaymentModeLabel(
       invoice.paymentMode,
     )})`,
+  );
+
+  if (cfg.showCashierName && invoice.performedByName?.trim()) {
+    lines.push(`الصيدلي  : ${invoice.performedByName.trim()}`);
+  }
+
+  lines.push(
     divider,
-    "الصنف (الوحدة)            الكمية × السعر = الإجمالي",
+    is58mm
+      ? "الصنف | الكمية × السعر = المجموع"
+      : "الصنف (الوحدة)            الكمية × السعر = الإجمالي",
     divider,
   );
 
@@ -57,8 +90,11 @@ export const formatThermalReceiptText = (invoice: InvoiceEntity): string => {
     const unitLabel = item.unit === "pack" ? "علبة" : "شريط";
     const lineTotal = (item.qty * item.unitPrice).toFixed(2);
     lines.push(`${item.product.name} (${unitLabel})`);
+    if (cfg.showBarcodeOnItems && item.product.barcode?.trim()) {
+      lines.push(`  [${item.product.barcode.trim()}]`);
+    }
     lines.push(
-      `   ${item.qty} × ${item.unitPrice.toFixed(2)} = ${lineTotal}${currencySuffix}`,
+      `  ${item.qty} × ${item.unitPrice.toFixed(2)} = ${lineTotal}${currencySuffix}`,
     );
   }
 
@@ -67,7 +103,7 @@ export const formatThermalReceiptText = (invoice: InvoiceEntity): string => {
     `الإجمالي الفرعي : ${invoice.subtotal.toFixed(2)}${currencySuffix}`,
   );
 
-  if (invoice.discountPercent > 0) {
+  if (cfg.showItemDiscount && invoice.discountPercent > 0) {
     lines.push(
       `الخصم (${invoice.discountPercent}%)     : -${discountVal.toFixed(2)}${currencySuffix}`,
     );
@@ -85,7 +121,7 @@ export const formatThermalReceiptText = (invoice: InvoiceEntity): string => {
     );
   }
 
-  lines.push(doubleDivider, `         *${invoice.id}*`);
+  lines.push(doubleDivider, `*${invoice.id}*`);
 
   if (settings.receiptFooter) {
     lines.push(divider, settings.receiptFooter);
@@ -113,23 +149,38 @@ export const getSystemPrinters = async (): Promise<string[]> => {
 };
 
 /**
- * طباعة الإيصال الحراري بشكل صامت وفوري عبر Rust دون إظهار نافذة المتصفح
+ * طباعة الإيصال الحراري بشكل صامت وفوري عبر Rust اعتماداً على إعدادات SQLite
  */
 export const printThermalReceipt = async (
   invoice: InvoiceEntity,
+  overrideConfig?: Partial<UnifiedReceiptTemplateSettings>,
 ): Promise<boolean> => {
   const settings = SettingsService.getSettings();
-  const receiptText = formatThermalReceiptText(invoice);
+  const cfg = resolveReceiptConfig(overrideConfig);
+  const targetPrinter = (
+    cfg.printerName ||
+    settings.thermalPrinterName ||
+    ""
+  ).trim();
+
+  if (!targetPrinter) return false;
+
+  const receiptText = formatThermalReceiptText(invoice, cfg);
 
   if (isTauriDesktop()) {
     try {
       const { invoke } = await import("@tauri-apps/api/core");
-      await invoke<string>("print_thermal_receipt_silent", {
-        printerName: settings.thermalPrinterName,
+      const res = await invoke<string>("print_thermal_receipt_silent", {
+        printerName: targetPrinter,
         receiptText,
+        paperWidthMm: cfg.paperWidthMm,
+        fontScale: cfg.fontScale,
       });
+      if (res === "PRINTER_SKIPPED") {
+        return false;
+      }
       console.info(
-        `🖨️ [Silent Thermal Print]: Invoice ${invoice.id} printed directly to (${settings.thermalPrinterName}).`,
+        `🖨️ [Silent Thermal Print]: Invoice ${invoice.id} printed directly to (${targetPrinter}) [${cfg.paperWidthMm}mm].`,
       );
       return true;
     } catch (error) {
@@ -139,13 +190,13 @@ export const printThermalReceipt = async (
   }
 
   console.info(
-    `🖨️ [Browser Mode Simulated Print -> ${settings.thermalPrinterName}]:\n${receiptText}`,
+    `🖨️ [Browser Mode Simulated Print -> ${targetPrinter} (${cfg.paperWidthMm}mm, scale=${cfg.fontScale})]:\n${receiptText}`,
   );
   return true;
 };
 
 /**
- * طباعة إيصال تجريبي مختصر (4 أسطر عربية) عبر Rust للتحقق من الطابعة الحرارية وسلامة الخط قبل بدء البيع
+ * طباعة إيصال تجريبي مختصر عبر Rust للتحقق من الطابعة الحرارية وسلامة الخط
  */
 export const printTestThermalReceipt = async (
   printerName: string,
@@ -161,7 +212,6 @@ export const printTestThermalReceipt = async (
     };
   }
 
-  // تنبيه واضح عند اختيار طابعة افتراضية لأن الأمر الصامت في Rust يتجاوز طابعات PDF/XPS/Fax
   if (/PDF|XPS|OneNote|Fax/i.test(cleanPrinter)) {
     return {
       ok: false,
@@ -170,8 +220,9 @@ export const printTestThermalReceipt = async (
     };
   }
 
-  const resolvedName =
-    pharmacyName?.trim() || SettingsService.getSettings().pharmacyName;
+  const settings = SettingsService.getSettings();
+  const cfg = resolveReceiptConfig();
+  const resolvedName = pharmacyName?.trim() || settings.pharmacyName;
   const resolvedCurrency = currencySymbol?.trim() || "—";
   const nowStr = new Date().toLocaleString("ar-EG", {
     year: "numeric",
@@ -181,10 +232,9 @@ export const printTestThermalReceipt = async (
     minute: "2-digit",
   });
 
-  // 4 أسطر عربية تجريبية واضحة للتحقق من الاتصال والمحاذاة وجودة الخط العربي
   const receiptText = [
     `اختبار طباعة — ${resolvedName}`,
-    `الطابعة: ${cleanPrinter}`,
+    `الطابعة: ${cleanPrinter} (${cfg.paperWidthMm} مم)`,
     `التاريخ: ${nowStr} | العملة: ${resolvedCurrency}`,
     "الحالة: اتصال الطابعة والخط العربي سليمان 100%",
     "",
@@ -194,10 +244,19 @@ export const printTestThermalReceipt = async (
   if (isTauriDesktop()) {
     try {
       const { invoke } = await import("@tauri-apps/api/core");
-      await invoke<string>("print_thermal_receipt_silent", {
+      const res = await invoke<string>("print_thermal_receipt_silent", {
         printerName: cleanPrinter,
         receiptText,
+        paperWidthMm: cfg.paperWidthMm,
+        fontScale: cfg.fontScale,
       });
+      if (res === "PRINTER_SKIPPED") {
+        return {
+          ok: false,
+          mode: "ERROR",
+          message: `الطابعة (${cleanPrinter}) غير مثبّتة أو غير متاحة حالياً في ويندوز.`,
+        };
+      }
       return {
         ok: true,
         mode: "DESKTOP_SILENT",

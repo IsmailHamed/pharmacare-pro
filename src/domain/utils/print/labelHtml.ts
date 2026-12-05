@@ -3,7 +3,7 @@ import { escapePrintHtml } from "./printRunner";
 import { ThermalLabelRenderInput } from "./types";
 
 /**
- * توليد مستند HTML معزول لطباعة الملصقات الحرارية بمقاس الملليمتر الدقيق
+ * توليد مستند HTML معزول لطباعة الملصقات الحرارية بمقاس المليمتر الدقيق ومعايرة الإزاحة
  */
 export function buildThermalLabelHtml(input: ThermalLabelRenderInput): string {
   const {
@@ -17,6 +17,8 @@ export function buildThermalLabelHtml(input: ThermalLabelRenderInput): string {
     dosageText,
     copies,
     config,
+    offsetXMm = 0,
+    offsetYMm = 0,
   } = input;
 
   const safeCopies = Math.max(1, Math.min(50, Math.round(copies)));
@@ -24,6 +26,8 @@ export function buildThermalLabelHtml(input: ThermalLabelRenderInput): string {
   const heightMm = Math.max(15, Math.min(80, config.heightMm));
   const marginMm = Math.max(0.5, Math.min(6, config.marginMm));
   const scale = Math.max(0.8, Math.min(1.3, config.fontScale));
+  const safeOffsetX = Math.max(-10, Math.min(10, Number(offsetXMm) || 0));
+  const safeOffsetY = Math.max(-10, Math.min(10, Number(offsetYMm) || 0));
   const barcodeHeightMm = Math.max(5.5, Math.min(12, heightMm * 0.28));
 
   const svgMarkup = buildBarcodeSvgMarkup(barcodePatternSource);
@@ -89,6 +93,7 @@ export function buildThermalLabelHtml(input: ThermalLabelRenderInput): string {
       width: ${widthMm}mm;
       height: ${heightMm}mm;
       padding: ${marginMm}mm;
+      transform: translate(${safeOffsetX}mm, ${safeOffsetY}mm);
       overflow: hidden;
       display: flex;
       flex-direction: column;
@@ -108,7 +113,7 @@ export function buildThermalLabelHtml(input: ThermalLabelRenderInput): string {
       align-items: center;
       font-size: ${(6.5 * scale).toFixed(2)}pt;
       font-weight: 700;
-      border-bottom: 0.3mm solid #444;
+      border-bottom: 0.35mm solid #000000;
       padding-bottom: 0.4mm;
       gap: 1mm;
     }
@@ -151,7 +156,7 @@ export function buildThermalLabelHtml(input: ThermalLabelRenderInput): string {
       text-align: center;
       font-size: ${(6.2 * scale).toFixed(2)}pt;
       font-weight: 700;
-      border: 0.25mm solid #555;
+      border: 0.3mm solid #000000;
       border-radius: 0.8mm;
       padding: 0.4mm 1mm;
       overflow: hidden;
@@ -165,13 +170,14 @@ export function buildThermalLabelHtml(input: ThermalLabelRenderInput): string {
       align-items: center;
       font-size: ${(6.6 * scale).toFixed(2)}pt;
       font-weight: 700;
-      border-top: 0.25mm dashed #555;
+      border-top: 0.3mm dashed #000000;
       padding-top: 0.4mm;
       gap: 1mm;
     }
     .exp {
       font-family: "Consolas", monospace;
       font-size: ${(6 * scale).toFixed(2)}pt;
+      direction: ltr;
     }
   </style>
 </head>

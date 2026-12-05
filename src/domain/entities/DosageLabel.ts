@@ -1,4 +1,5 @@
-export type DosageLabelSize = "50x30" | "40x25" | "60x40";
+export type DosageLabelSize = "50x30" | "50x25" | "40x25" | "60x40";
+export type DosageLabelPresetId = DosageLabelSize | "custom";
 
 export type DosageTimingCode =
   | "AFTER_MEAL"
@@ -11,7 +12,6 @@ export type DosageTimingCode =
 
 /**
  * كيان مسودة ملصق الجرعة الحراري (Thermal Dosage Label Draft)
- * يمثل ملصقاً واحداً يُطبع ويُلصق على عبوة الدواء عند الصرف.
  */
 export interface DosageLabelDraft {
   id: string;
@@ -20,28 +20,45 @@ export interface DosageLabelDraft {
   secondaryTitle?: string;
   scientificName?: string;
   patientName?: string;
-  dosageText: string; // مثال: "قرص واحد كل 8 ساعات" أو "5 مل كل 12 ساعة"
-  timingNote?: string; // مثال: "بعد الطعام"
-  durationText?: string; // مثال: "لمدة 7 أيام"
-  extraInstructions?: string; // مثال: "يُرجّ جيداً قبل الاستعمال"
+  dosageText: string;
+  timingNote?: string;
+  durationText?: string;
+  extraInstructions?: string;
   isColdChain: boolean;
   isControlled?: boolean;
-  copies: number; // عدد الملصقات المطلوب طباعتها لهذا الصنف
+  copies: number;
   dispensedDate: string; // YYYY-MM-DD
-  expiryDate?: string; // تاريخ صلاحية أقرب دفعة (اختياري)
+  expiryDate?: string; // YYYY-MM أو YYYY-MM-DD
 }
 
 export interface DosageLabelPrintOptions {
-  size?: DosageLabelSize;
+  size?: DosageLabelPresetId;
+  widthMm?: number;
+  heightMm?: number;
+  marginMm?: number;
+  fontScale?: number;
+  offsetXMm?: number;
+  offsetYMm?: number;
+  showPharmacyName?: boolean;
+  showPharmacyPhone?: boolean;
+  showDispensedDate?: boolean;
   showSecondaryTitle?: boolean;
   showScientificName?: boolean;
+  showExpiryDate?: boolean;
+  showColdChainBanner?: boolean;
   pharmacyName?: string;
   pharmacyPhone?: string;
+  calibrationBorder?: boolean;
 }
 
 export interface DosageLabelPrintResult {
   ok: boolean;
   printedLabelsCount: number;
-  mode: "THERMAL_HTML_PRINT" | "DESKTOP_SILENT_TEXT" | "BROWSER_SIMULATED" | "ERROR";
+  mode:
+    | "THERMAL_HTML_PRINT"
+    | "DESKTOP_SILENT_IMAGE"
+    | "DESKTOP_SILENT_TEXT"
+    | "BROWSER_SIMULATED"
+    | "ERROR";
   message: string;
 }

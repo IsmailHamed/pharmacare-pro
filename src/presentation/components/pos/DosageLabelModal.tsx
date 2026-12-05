@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Check,
   Minus,
@@ -9,10 +9,14 @@ import {
   Tag,
   User,
   X,
+  Zap,
 } from "lucide-react";
 import {
   CartItemEntity,
+  DEFAULT_UNIFIED_PRINT_SETTINGS,
   DosageLabelDraft,
+  DosageLabelPresetId,
+  DosageLabelPrintOptions,
   DosageLabelSize,
   InvoiceEntity,
   ProductEntity,
@@ -47,7 +51,19 @@ interface DosageLabelModalProps {
   ) => Promise<void>;
 }
 
-const LABEL_SIZES: DosageLabelSize[] = ["50x30", "40x25", "60x40"];
+const LABEL_SIZES: {
+  id: DosageLabelSize;
+  widthMm: number;
+  heightMm: number;
+}[] = [
+  { id: "50x30", widthMm: 50, heightMm: 30 },
+  { id: "50x25", widthMm: 50, heightMm: 25 },
+  { id: "40x25", widthMm: 40, heightMm: 25 },
+  { id: "60x40", widthMm: 60, heightMm: 40 },
+];
+
+const formatDimText = (w: number, h: number): string =>
+  `\u200E${w} × ${h}\u200E مم`;
 
 export const DosageLabelModal: React.FC<DosageLabelModalProps> = ({
   isOpen,
@@ -60,19 +76,30 @@ export const DosageLabelModal: React.FC<DosageLabelModalProps> = ({
 }) => {
   const { settings, products, setNotification } = usePosStore();
 
+  const dosageSettings = useMemo(
+    () =>
+      settings.printTemplates?.dosage ?? DEFAULT_UNIFIED_PRINT_SETTINGS.dosage,
+    [settings.printTemplates?.dosage],
+  );
+
+  const dedicatedPrinterName = (dosageSettings.printerName || "").trim();
+  const hasDedicatedSilentPrinter = Boolean(dedicatedPrinterName);
+
   const [drafts, setDrafts] = useState<DosageLabelDraft[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [labelSize, setLabelSize] = useState<DosageLabelSize>(
-    settings.dosageLabelSize ?? "50x30",
+  const [labelSize, setLabelSize] = useState<DosageLabelPresetId>(
+    dosageSettings.preset,
   );
   const [showSecondaryTitle, setShowSecondaryTitle] = useState<boolean>(
-    settings.showSecondaryNameInPos ?? true,
+    dosageSettings.showSecondaryTitle,
   );
-  const [showScientificName, setShowScientificName] = useState<boolean>(false);
+  const [showScientificName, setShowScientificName] = useState<boolean>(
+    dosageSettings.showScientificName,
+  );
   const [isPrinting, setIsPrinting] = useState(false);
   const [isSavingDefault, setIsSavingDefault] = useState(false);
 
-  // بناء مسودات الملصقات تلقائياً عند فتح النافذة
+  // بناء مسودات الملصقات ومزامنة إعدادات القالب عند فتح النافذة
   useEffect(() => {
     if (!isOpen) return;
 
@@ -92,30 +119,19 @@ export const DosageLabelModal: React.FC<DosageLabelModalProps> = ({
 
     setDrafts(initialDrafts);
     setSelectedId(initialDrafts[0]?.id ?? null);
-    setLabelSize(settings.dosageLabelSize ?? "50x30");
-    setShowSecondaryTitle(settings.showSecondaryNameInPos ?? true);
+    setLabelSize(dosageSettings.preset);
+    setShowSecondaryTitle(dosageSettings.showSecondaryTitle);
+    setShowScientificName(dosageSettings.showScientificName);
   }, [
     isOpen,
     invoice,
     cart,
     singleProduct,
     customerName,
-    settings.dosageLabelSize,
-    settings.showSecondaryNameInPos,
+    dosageSettings.preset,
+    dosageSettings.showSecondaryTitle,
+    dosageSettings.showScientificName,
   ]);
-
-  // إغلاق سريع بزر Escape
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, onClose]);
 
   const activeDraft = useMemo(
     () => drafts.find((d) => d.id === selectedId) ?? drafts[0] ?? null,
@@ -153,6 +169,90 @@ export const DosageLabelModal: React.FC<DosageLabelModalProps> = ({
     [drafts],
   );
 
+  const handlePrint = useCallback(
+    async (silentMode = false) => {
+      if (totalLabelsCount === 0 || isPrinting) return;
+      setIsPrinting(true);
+      try {
+        const isCustom = labelSize === "custom";
+        const selectedSpec = !isCustom ? DOSAGE_LABEL_SPECS[labelSize] : null;
+        const options: DosageLabelPrintOptions = {
+          size: labelSize,
+          widthMm: selectedSpec ? selectedSpec.widthMm : dosageSettings.widthMm,
+          heightMm: selectedSpec
+            ? selectedSpec.heightMm
+            : dosageSettings.heightMm,
+          marginMm:
+            !isCustom && labelSize !== dosageSettings.preset && selectedSpec
+              ? selectedSpec.paddingMm
+              : dosageSettings.marginMm,
+          fontScale: dosageSettings.fontScale,
+          offsetXMm: dosageSettings.offsetXMm,
+          offsetYMm: dosageSettings.offsetYMm,
+          showPharmacyName: dosageSettings.showPharmacyName,
+          showPharmacyPhone: dosageSettings.showPharmacyPhone,
+          showDispensedDate: dosageSettings.showDispensedDate,
+          showSecondaryTitle,
+          showScientificName,
+          showExpiryDate: dosageSettings.showExpiryDate,
+          showColdChainBanner: dosageSettings.showColdChainBanner,
+          pharmacyName: settings.pharmacyName,
+          pharmacyPhone: settings.phone,
+        };
+
+        const result = silentMode
+          ? await printDosageLabelsSilent(
+              drafts,
+              dedicatedPrinterName || settings.thermalPrinterName,
+              options,
+            )
+          : await printDosageLabels(drafts, options);
+
+        setNotification({
+          type: result.ok ? "success" : "error",
+          message: result.message,
+        });
+
+        if (result.ok) {
+          onClose();
+        }
+      } finally {
+        setIsPrinting(false);
+      }
+    },
+    [
+      totalLabelsCount,
+      isPrinting,
+      labelSize,
+      dosageSettings,
+      showSecondaryTitle,
+      showScientificName,
+      settings.pharmacyName,
+      settings.phone,
+      settings.thermalPrinterName,
+      dedicatedPrinterName,
+      drafts,
+      setNotification,
+      onClose,
+    ],
+  );
+
+  // اختصارات لوحة المفاتيح: Esc للإغلاق، Ctrl+Enter للطباعة الفورية
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        void handlePrint(hasDedicatedSilentPrinter);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose, handlePrint, hasDedicatedSilentPrinter]);
+
   if (!isOpen) return null;
 
   const updateDraft = (
@@ -176,39 +276,6 @@ export const DosageLabelModal: React.FC<DosageLabelModalProps> = ({
         return { ...item, copies: next };
       }),
     );
-  };
-
-  const handlePrint = async (silentMode = false) => {
-    if (totalLabelsCount === 0 || isPrinting) return;
-    setIsPrinting(true);
-    try {
-      const options = {
-        size: labelSize,
-        showSecondaryTitle,
-        showScientificName,
-        pharmacyName: settings.pharmacyName,
-        pharmacyPhone: settings.phone,
-      };
-
-      const result = silentMode
-        ? await printDosageLabelsSilent(
-            drafts,
-            settings.dosageLabelPrinterName || settings.thermalPrinterName,
-            options,
-          )
-        : await printDosageLabels(drafts, options);
-
-      setNotification({
-        type: result.ok ? "success" : "error",
-        message: result.message,
-      });
-
-      if (result.ok) {
-        onClose();
-      }
-    } finally {
-      setIsPrinting(false);
-    }
   };
 
   const handleSaveAsDefaultDosage = async () => {
@@ -235,9 +302,23 @@ export const DosageLabelModal: React.FC<DosageLabelModalProps> = ({
     }
   };
 
-  const spec = DOSAGE_LABEL_SPECS[labelSize];
-  const previewWidthPx = Math.round(spec.widthMm * 5.2);
-  const previewHeightPx = Math.round(spec.heightMm * 5.2);
+  const activeSpec =
+    labelSize !== "custom" ? DOSAGE_LABEL_SPECS[labelSize] : null;
+  const activeWidthMm = activeSpec
+    ? activeSpec.widthMm
+    : dosageSettings.widthMm;
+  const activeHeightMm = activeSpec
+    ? activeSpec.heightMm
+    : dosageSettings.heightMm;
+  const activeMarginMm =
+    activeSpec && labelSize !== dosageSettings.preset
+      ? activeSpec.paddingMm
+      : dosageSettings.marginMm;
+  const activeSizeLabel = formatDimText(activeWidthMm, activeHeightMm);
+
+  const previewWidthPx = Math.round(activeWidthMm * 5.2);
+  const previewHeightPx = Math.round(activeHeightMm * 5.2);
+  const previewScale = dosageSettings.fontScale;
 
   const previewTimingLine = activeDraft
     ? [activeDraft.timingNote?.trim(), activeDraft.durationText?.trim()]
@@ -253,9 +334,18 @@ export const DosageLabelModal: React.FC<DosageLabelModalProps> = ({
       activeDraft.primaryTitle.trim().toLowerCase(),
   );
 
-  const hasDedicatedSilentPrinter = Boolean(
-    settings.dosageLabelPrinterName?.trim(),
-  );
+  const previewFooterLeft = activeDraft
+    ? [
+        dosageSettings.showExpiryDate && activeDraft.expiryDate?.trim()
+          ? `EXP:${activeDraft.expiryDate.trim()}`
+          : "",
+        dosageSettings.showPharmacyPhone && settings.phone?.trim()
+          ? settings.phone.trim()
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" | ")
+    : "";
 
   return (
     <div
@@ -267,7 +357,7 @@ export const DosageLabelModal: React.FC<DosageLabelModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* الترويسة */}
-        <div className="px-5 py-3.5 bg-slate-950/90 border-b border-slate-800 flex items-center justify-between gap-3">
+        <div className="px-5 py-3.5 bg-slate-950/90 border-b border-slate-800 flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-500/40 text-sky-300 font-extrabold">
               <Tag className="w-4 h-4" />
@@ -280,22 +370,40 @@ export const DosageLabelModal: React.FC<DosageLabelModalProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="flex items-center bg-slate-900 border border-slate-700 rounded-lg p-0.5">
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center bg-slate-900 border border-slate-700 rounded-lg p-0.5 flex-wrap">
               {LABEL_SIZES.map((sz) => (
                 <button
-                  key={sz}
+                  key={sz.id}
                   type="button"
-                  onClick={() => setLabelSize(sz)}
+                  onClick={() => setLabelSize(sz.id)}
                   className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition ${
-                    labelSize === sz
+                    labelSize === sz.id
                       ? "bg-sky-600 text-white"
                       : "text-slate-400 hover:text-white"
                   }`}
                 >
-                  {sz} مم
+                  {formatDimText(sz.widthMm, sz.heightMm)}
                 </button>
               ))}
+              {dosageSettings.preset === "custom" && (
+                <button
+                  type="button"
+                  onClick={() => setLabelSize("custom")}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition ${
+                    labelSize === "custom"
+                      ? "bg-sky-600 text-white"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  مخصص (
+                  {formatDimText(
+                    dosageSettings.widthMm,
+                    dosageSettings.heightMm,
+                  )}
+                  )
+                </button>
+              )}
             </div>
 
             <button
@@ -408,11 +516,12 @@ export const DosageLabelModal: React.FC<DosageLabelModalProps> = ({
             {/* العمود الأيسر: محرر الجرعة + المعاينة الحية */}
             {activeDraft && (
               <div className="lg:col-span-8 overflow-y-auto p-4 space-y-4">
-                {/* المعاينة الحية بالمقاس الحراري */}
+                {/* المعاينة الحية بالمقاس والتنسيق الموحّد */}
                 <div className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 flex flex-col items-center gap-2.5">
-                  <div className="w-full flex items-center justify-between text-[11px] text-slate-400">
+                  <div className="w-full flex items-center justify-between text-[11px] text-slate-400 flex-wrap gap-2">
                     <span className="font-bold text-slate-300">
-                      معاينة الملصق الحراري — {spec.labelAr}
+                      معاينة الملصق الحراري — {activeSizeLabel} (الخط{" "}
+                      {Math.round(previewScale * 100)}%)
                     </span>
                     <div className="flex items-center gap-3">
                       <label className="inline-flex items-center gap-1.5 cursor-pointer">
@@ -442,69 +551,130 @@ export const DosageLabelModal: React.FC<DosageLabelModalProps> = ({
                   <div
                     style={{
                       width: `${previewWidthPx}px`,
-                      minHeight: `${previewHeightPx}px`,
+                      height: `${previewHeightPx}px`,
+                      padding: `${Math.round(activeMarginMm * 4.5)}px`,
                     }}
-                    className="bg-white text-black rounded-md border-2 border-slate-600 shadow-lg p-2 flex flex-col justify-between select-none"
+                    className="bg-white text-black rounded-md border-2 border-slate-600 shadow-lg select-none overflow-hidden"
                   >
-                    <div className="flex items-center justify-between border-b border-black pb-0.5 text-[10px] font-bold">
-                      <span className="truncate max-w-[70%]">
-                        {settings.pharmacyName || "صيدلية فارماكير"}
-                      </span>
-                      <span className="font-mono text-[9px]" dir="ltr">
-                        {activeDraft.dispensedDate}
-                      </span>
-                    </div>
-
-                    <div className="mt-1 leading-tight">
-                      <div className="font-extrabold text-[12px] truncate">
-                        {activeDraft.primaryTitle}
-                      </div>
-                      {previewHasDistinctSecondary && (
-                        <div className="font-semibold text-[10px] text-neutral-800 truncate">
-                          {activeDraft.secondaryTitle}
-                        </div>
-                      )}
-                      {showScientificName && activeDraft.scientificName && (
+                    <div
+                      style={{
+                        transform: `translate(${dosageSettings.offsetXMm * 2}px, ${dosageSettings.offsetYMm * 2}px)`,
+                      }}
+                      className="w-full h-full flex flex-col justify-between"
+                    >
+                      {(dosageSettings.showPharmacyName ||
+                        dosageSettings.showDispensedDate) && (
                         <div
-                          className="text-[9px] text-neutral-700 truncate font-mono"
-                          dir="ltr"
+                          style={{
+                            fontSize: `${(9.5 * previewScale).toFixed(1)}px`,
+                          }}
+                          className="flex items-center justify-between border-b border-black pb-0.5 font-bold leading-none"
                         >
-                          {activeDraft.scientificName}
+                          <span className="truncate max-w-[70%]">
+                            {dosageSettings.showPharmacyName
+                              ? settings.pharmacyName || "صيدلية فارماكير"
+                              : ""}
+                          </span>
+                          {dosageSettings.showDispensedDate && (
+                            <span className="font-mono" dir="ltr">
+                              {activeDraft.dispensedDate}
+                            </span>
+                          )}
                         </div>
                       )}
-                    </div>
 
-                    <div className="border border-black rounded px-1.5 py-1 my-1 text-center leading-snug">
-                      <div className="font-extrabold text-[12.5px]">
-                        {activeDraft.dosageText || "حسب إرشادات الطبيب"}
+                      <div className="leading-tight">
+                        <div
+                          style={{
+                            fontSize: `${(11.5 * previewScale).toFixed(1)}px`,
+                          }}
+                          className="font-extrabold truncate"
+                        >
+                          {activeDraft.primaryTitle}
+                        </div>
+                        {previewHasDistinctSecondary && (
+                          <div
+                            style={{
+                              fontSize: `${(9.5 * previewScale).toFixed(1)}px`,
+                            }}
+                            className="font-semibold text-neutral-800 truncate"
+                          >
+                            {activeDraft.secondaryTitle}
+                          </div>
+                        )}
+                        {showScientificName && activeDraft.scientificName && (
+                          <div
+                            style={{
+                              fontSize: `${(8.5 * previewScale).toFixed(1)}px`,
+                            }}
+                            className="text-neutral-700 truncate font-mono"
+                            dir="ltr"
+                          >
+                            {activeDraft.scientificName}
+                          </div>
+                        )}
                       </div>
-                      {previewTimingLine && (
-                        <div className="font-bold text-[10px]">
-                          {previewTimingLine}
-                        </div>
-                      )}
-                      {activeDraft.extraInstructions?.trim() && (
-                        <div className="font-semibold text-[9.5px]">
-                          {activeDraft.extraInstructions}
-                        </div>
-                      )}
-                    </div>
 
-                    {activeDraft.isColdChain && (
-                      <div className="bg-black text-white text-[9.5px] font-extrabold text-center py-0.5 px-1 rounded-sm">
-                        ❄ يُحفظ بالبراد (2–8°م) — لا يُجمّد
+                      <div className="border border-black rounded px-1.5 py-0.5 text-center leading-snug">
+                        <div
+                          style={{
+                            fontSize: `${(11.8 * previewScale).toFixed(1)}px`,
+                          }}
+                          className="font-extrabold truncate"
+                        >
+                          {activeDraft.dosageText || "حسب إرشادات الطبيب"}
+                        </div>
+                        {previewTimingLine && (
+                          <div
+                            style={{
+                              fontSize: `${(9.4 * previewScale).toFixed(1)}px`,
+                            }}
+                            className="font-bold truncate"
+                          >
+                            {previewTimingLine}
+                          </div>
+                        )}
+                        {activeDraft.extraInstructions?.trim() && (
+                          <div
+                            style={{
+                              fontSize: `${(8.8 * previewScale).toFixed(1)}px`,
+                            }}
+                            className="font-semibold truncate"
+                          >
+                            {activeDraft.extraInstructions}
+                          </div>
+                        )}
                       </div>
-                    )}
 
-                    <div className="flex items-center justify-between border-t border-black pt-0.5 mt-1 text-[9px] font-semibold">
-                      <span className="truncate max-w-[68%]">
-                        {activeDraft.patientName?.trim()
-                          ? `المريض: ${activeDraft.patientName.trim()}`
-                          : "يُحفظ بعيداً عن متناول الأطفال"}
-                      </span>
-                      {settings.phone && (
-                        <span dir="ltr">{settings.phone}</span>
-                      )}
+                      {activeDraft.isColdChain &&
+                        dosageSettings.showColdChainBanner && (
+                          <div
+                            style={{
+                              fontSize: `${(8.8 * previewScale).toFixed(1)}px`,
+                            }}
+                            className="bg-black text-white font-extrabold text-center py-0.5 px-1 rounded-sm truncate"
+                          >
+                            ❄ يُحفظ بالبراد (2–8°م) — لا يُجمّد
+                          </div>
+                        )}
+
+                      <div
+                        style={{
+                          fontSize: `${(8.5 * previewScale).toFixed(1)}px`,
+                        }}
+                        className="flex items-center justify-between gap-1 border-t border-black pt-0.5 font-semibold leading-none"
+                      >
+                        <span className="truncate">
+                          {activeDraft.patientName?.trim()
+                            ? `المريض: ${activeDraft.patientName.trim()}`
+                            : "يُحفظ بعيداً عن متناول الأطفال"}
+                        </span>
+                        {previewFooterLeft && (
+                          <span className="shrink-0 font-mono" dir="ltr">
+                            {previewFooterLeft}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -712,19 +882,21 @@ export const DosageLabelModal: React.FC<DosageLabelModalProps> = ({
           <div className="text-[11px] text-slate-400">
             عدد الملصقات الجاهزة للطباعة:{" "}
             <b className="text-white font-mono">{totalLabelsCount}</b> ملصق (
-            {spec.labelAr})
+            {activeSizeLabel})
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             {hasDedicatedSilentPrinter && (
               <button
                 type="button"
                 disabled={isPrinting || totalLabelsCount === 0}
                 onClick={() => void handlePrint(true)}
-                className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-600 text-slate-200 font-bold inline-flex items-center gap-1.5 transition"
+                className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-extrabold inline-flex items-center gap-1.5 transition"
               >
-                <Printer className="w-3.5 h-3.5" />
-                طباعة صامتة ({settings.dosageLabelPrinterName})
+                <Zap className="w-4 h-4" />
+                {isPrinting
+                  ? "جاري الإرسال للطابعة..."
+                  : `طباعة صامتة (${dedicatedPrinterName}) • Ctrl+Enter`}
               </button>
             )}
 
@@ -732,12 +904,18 @@ export const DosageLabelModal: React.FC<DosageLabelModalProps> = ({
               type="button"
               disabled={isPrinting || totalLabelsCount === 0}
               onClick={() => void handlePrint(false)}
-              className="px-5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-extrabold inline-flex items-center gap-1.5 transition"
+              className={`px-4 py-2 rounded-lg disabled:opacity-40 font-extrabold inline-flex items-center gap-1.5 transition ${
+                hasDedicatedSilentPrinter
+                  ? "bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200"
+                  : "bg-sky-600 hover:bg-sky-500 text-white"
+              }`}
             >
               <Printer className="w-4 h-4" />
               {isPrinting
-                ? "جاري الإرسال للطابعة..."
-                : `طباعة ملصقات الجرعات (${totalLabelsCount})`}
+                ? "جاري الإرسال..."
+                : hasDedicatedSilentPrinter
+                  ? "طباعة بالحوار"
+                  : `طباعة ملصقات الجرعات (${totalLabelsCount}) • Ctrl+Enter`}
             </button>
 
             <button
