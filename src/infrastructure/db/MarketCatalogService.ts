@@ -19,6 +19,7 @@ interface RawCatalogRow {
   arabic_name: string;
   display_name: string;
   scientific_name: string;
+  canonical_signature?: string | null;
   dosage_form: string;
   strength: string;
   pack_size_label: string;
@@ -55,6 +56,7 @@ const mapCatalogRow = (row: RawCatalogRow): MarketCatalogItemEntity => ({
   arabicName: row.arabic_name || "",
   displayName: row.display_name,
   scientificName: row.scientific_name || "",
+  canonicalSignature: row.canonical_signature?.trim() || undefined,
   dosageForm: row.dosage_form || "",
   strength: row.strength || "",
   packSizeLabel: row.pack_size_label || "",
@@ -166,7 +168,82 @@ export const MarketCatalogService = {
 
     return rows.map(mapCatalogRow);
   },
+  /**
+   * جلب البصمة المعيارية المحفوظة مسبقاً لصنف محدد عبر source_id في syria_catalog.db
+   */
+  async getCanonicalSignatureBySourceId(
+    sourceId: number,
+  ): Promise<string | null> {
+    if (!sourceId || !catalogSqliteRaw || !isTauriDesktop()) return null;
+    try {
+      const rows = await catalogSqliteRaw.select<
+        { canonical_signature?: string | null }[]
+      >(
+        `
+        SELECT canonical_signature
+        FROM market_catalog
+        WHERE source_id = ?
+        LIMIT 1
+        `,
+        [sourceId],
+      );
+      const sig = rows[0]?.canonical_signature?.trim() || "";
+      return sig.length > 0 ? sig : null;
+    } catch {
+      return null;
+    }
+  },
 
+  /**
+   * بحث مفهرس فوري (<2ms) عن البدائل العلمية المطابقة تماماً عبر عمود canonical_signature
+   */
+  async findByCanonicalSignature(
+    signature: string,
+    options?: {
+      excludeSourceId?: number;
+      excludeBarcode?: string;
+      limit?: number;
+    },
+  ): Promise<MarketCatalogItemEntity[]> {
+    const cleanSig = signature.trim();
+    if (!cleanSig || !catalogSqliteRaw || !isTauriDesktop()) return [];
+
+    const safeLimit = Math.max(1, Math.min(50, options?.limit ?? 18));
+    const conditions: string[] = [
+      "canonical_signature = ?",
+      "category = 'أدوية'",
+    ];
+    const params: (string | number)[] = [cleanSig];
+
+    if (typeof options?.excludeSourceId === "number") {
+      conditions.push("source_id != ?");
+      params.push(options.excludeSourceId);
+    }
+
+    const cleanBc = options?.excludeBarcode?.trim();
+    if (cleanBc) {
+      conditions.push("(primary_barcode IS NULL OR primary_barcode != ?)");
+      params.push(cleanBc);
+    }
+
+    params.push(safeLimit);
+
+    try {
+      const rows = await catalogSqliteRaw.select<RawCatalogRow[]>(
+        `
+        SELECT *
+        FROM market_catalog
+        WHERE ${conditions.join(" AND ")}
+        ORDER BY quality_score DESC, ref_sale_price ASC, source_id ASC
+        LIMIT ?
+        `,
+        params,
+      );
+      return rows.map(mapCatalogRow);
+    } catch {
+      return [];
+    }
+  },
   /**
    * بناء كيان ProductEntity من عنصر الكتالوج المرجعي (يُستخدم للمسودة ثم للترقية عند الاعتماد)
    */

@@ -32,11 +32,13 @@ import {
 } from "../../domain/entities";
 import {
   AlertTriangle,
+  ShieldAlert,
   Inbox,
   ArrowRightLeft,
   Columns2,
   PanelTop,
   Tag,
+  X,
 } from "lucide-react";
 
 // أوضاع عرض نقطة البيع: الوضع المقسوم الكلاسيكي (جدول + سلة) أو وضع البحث المنسدل (سلة موسّعة)
@@ -67,6 +69,20 @@ export const POSView: React.FC = () => {
   const [isDosageModalOpen, setIsDosageModalOpen] = useState(false);
   const [dosageModalInvoice, setDosageModalInvoice] =
     useState<InvoiceEntity | null>(null);
+  const [isContraindicatedConfirmOpen, setIsContraindicatedConfirmOpen] =
+    useState(false);
+
+  const contraindicatedAlerts = useMemo(
+    () =>
+      store.interactionAlerts.filter((a) => a.severity === "CONTRAINDICATED"),
+    [store.interactionAlerts],
+  );
+
+  useEffect(() => {
+    if (contraindicatedAlerts.length === 0 && isContraindicatedConfirmOpen) {
+      setIsContraindicatedConfirmOpen(false);
+    }
+  }, [contraindicatedAlerts.length, isContraindicatedConfirmOpen]);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   // حالة وضع عرض نقطة البيع (تعتمد الإعداد العام المحفوظ وتستجيب لزر التبديل السريع)
@@ -128,6 +144,7 @@ export const POSView: React.FC = () => {
     isShiftLocked ||
     isHistoryOpen ||
     isDosageModalOpen ||
+    isContraindicatedConfirmOpen ||
     Boolean(store.pendingControlledItem) ||
     Boolean(store.selectedProductForAlternatives) ||
     Boolean(store.lastPrintedInvoice);
@@ -252,12 +269,24 @@ export const POSView: React.FC = () => {
     [store.invoices],
   );
 
+  const handleRequestCheckout = useCallback(() => {
+    if (isShiftLocked) return;
+    if (store.invoiceMode === "SALE" && contraindicatedAlerts.length > 0) {
+      SoundFeedbackService.playWarningBuzzer();
+      setIsContraindicatedConfirmOpen(true);
+      return;
+    }
+    void store.completeCheckout();
+  }, [isShiftLocked, store, contraindicatedAlerts.length]);
+
+  const handleConfirmContraindicatedCheckout = useCallback(() => {
+    setIsContraindicatedConfirmOpen(false);
+    void store.completeCheckout();
+  }, [store]);
+
   // اختصارات الوظائف الأساسية لنقطة البيع (F1 إتمام البيع، F2 البحث، F4 البدائل، F5 تعليق، F6 مرتجع)
   useKeyboardShortcuts({
-    onCheckout: () => {
-      if (isShiftLocked) return;
-      void store.completeCheckout();
-    },
+    onCheckout: handleRequestCheckout,
     onFocusSearch: () => {
       if (isShiftLocked) return;
       searchInputRef.current?.focus();
@@ -407,7 +436,7 @@ export const POSView: React.FC = () => {
             updateQty={store.updateCartQty}
             onToggleUnit={store.toggleCartItemUnit}
             removeFromCart={store.removeFromCart}
-            onCheckout={() => void store.completeCheckout()}
+            onCheckout={handleRequestCheckout}
             onToggleReturn={store.toggleReturnMode}
             onHold={() => store.holdCurrentInvoice()}
           />
@@ -449,7 +478,7 @@ export const POSView: React.FC = () => {
             updateQty={store.updateCartQty}
             onToggleUnit={store.toggleCartItemUnit}
             removeFromCart={store.removeFromCart}
-            onCheckout={() => void store.completeCheckout()}
+            onCheckout={handleRequestCheckout}
             onToggleReturn={store.toggleReturnMode}
             onHold={() => store.holdCurrentInvoice()}
           />
@@ -505,28 +534,213 @@ export const POSView: React.FC = () => {
         isOpen={isHistoryOpen}
         onClose={() => setIsHistoryOpen(false)}
       />
+      {/* نافذة حاجز التأكيد الصيدلاني عند وجود مضاد استطباب قطعي (CONTRAINDICATED) */}
+      {isContraindicatedConfirmOpen && contraindicatedAlerts.length > 0 && (
+        <ContraindicatedConfirmModal
+          alerts={contraindicatedAlerts}
+          onCancel={() => setIsContraindicatedConfirmOpen(false)}
+          onConfirmOverride={handleConfirmContraindicatedCheckout}
+        />
+      )}
     </div>
   );
 };
 
+const getSeverityMeta = (severity: DrugInteractionAlert["severity"]) => {
+  if (severity === "CONTRAINDICATED") {
+    return {
+      label: "مضاد استطباب قطعي",
+      badgeClass: "bg-red-600 text-white border border-red-400 shadow-sm",
+      titleClass: "text-red-200",
+      bodyClass: "text-red-100/95",
+      recClass: "text-amber-200",
+    };
+  }
+  if (severity === "HIGH") {
+    return {
+      label: "تداخل خطير",
+      badgeClass: "bg-rose-900/90 text-rose-200 border border-rose-600",
+      titleClass: "text-rose-200",
+      bodyClass: "text-rose-100/90",
+      recClass: "text-amber-200/95",
+    };
+  }
+  return {
+    label: "تنبيه متوسط",
+    badgeClass: "bg-amber-900/80 text-amber-200 border border-amber-600/80",
+    titleClass: "text-amber-200",
+    bodyClass: "text-amber-100/90",
+    recClass: "text-sky-200/90",
+  };
+};
+
+const getAlertTypeLabel = (alertType?: DrugInteractionAlert["alertType"]) => {
+  if (alertType === "DUPLICATE_INGREDIENT") return "تكرار مادة فعالة";
+  if (alertType === "THERAPEUTIC_DUPLICATION") return "ازدواجية علاجية";
+  return null;
+};
+
 const InteractionAlertBar: React.FC<{ alerts: DrugInteractionAlert[] }> = ({
   alerts,
-}) => (
-  <div className="animate-pulse bg-rose-950 border-b-2 border-rose-600 px-4 py-2 flex items-start gap-3">
-    <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
-    <div className="flex-1 space-y-1">
-      {alerts.map((a) => (
-        <div key={a.id} className="text-xs">
-          <span className="font-extrabold text-rose-300">
-            ⛔ تحذير طبي ({a.severity === "HIGH" ? "خطير" : "متوسط"}):{" "}
-            {a.drugAName} + {a.drugBName}
-          </span>
-          <span className="text-rose-200"> — {a.description}</span>
-        </div>
-      ))}
+}) => {
+  const hasContraindicated = alerts.some(
+    (a) => a.severity === "CONTRAINDICATED",
+  );
+  const hasHigh = alerts.some((a) => a.severity === "HIGH");
+
+  const containerClass = hasContraindicated
+    ? "bg-red-950/95 border-b-2 border-red-500"
+    : hasHigh
+      ? "bg-rose-950/95 border-b-2 border-rose-600"
+      : "bg-amber-950/90 border-b border-amber-600/80";
+
+  return (
+    <div
+      className={`${containerClass} px-4 py-2 flex items-start gap-3 max-h-40 overflow-y-auto`}
+    >
+      {hasContraindicated ? (
+        <ShieldAlert className="w-5 h-5 text-red-400 shrink-0 mt-0.5 animate-pulse" />
+      ) : (
+        <AlertTriangle
+          className={`w-5 h-5 shrink-0 mt-0.5 ${
+            hasHigh ? "text-rose-400" : "text-amber-400"
+          }`}
+        />
+      )}
+
+      <div className="flex-1 space-y-1.5 min-w-0">
+        {alerts.map((a) => {
+          const sev = getSeverityMeta(a.severity);
+          const typeLabel = getAlertTypeLabel(a.alertType);
+          return (
+            <div
+              key={a.id}
+              className="text-xs leading-relaxed border-b border-white/10 last:border-b-0 pb-1 last:pb-0"
+            >
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span
+                  className={`inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-extrabold ${sev.badgeClass}`}
+                >
+                  {sev.label}
+                </span>
+                {typeLabel && (
+                  <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-bold bg-slate-900/70 border border-white/15 text-slate-200">
+                    {typeLabel}
+                  </span>
+                )}
+                <span className={`font-extrabold ${sev.titleClass}`}>
+                  {a.drugAName} + {a.drugBName}
+                </span>
+                <span className={sev.bodyClass}>— {a.description}</span>
+              </div>
+
+              {a.recommendation && (
+                <div className={`text-[11px] mt-0.5 ${sev.recClass}`}>
+                  <b>التصرف الصيدلاني:</b> {a.recommendation}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </div>
-  </div>
-);
+  );
+};
+
+const ContraindicatedConfirmModal: React.FC<{
+  alerts: DrugInteractionAlert[];
+  onCancel: () => void;
+  onConfirmOverride: () => void;
+}> = ({ alerts, onCancel, onConfirmOverride }) => {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onCancel();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onCancel]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4"
+      onClick={onCancel}
+    >
+      <div
+        className="w-full max-w-2xl bg-slate-900 border-2 border-red-600 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="px-5 py-4 bg-red-950/90 border-b border-red-700/80 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <ShieldAlert className="w-6 h-6 text-red-400 shrink-0 animate-pulse" />
+            <div>
+              <h3 className="text-sm font-extrabold text-white">
+                توقف — يوجد مضاد استطباب قطعي (CONTRAINDICATED) في السلة
+              </h3>
+              <p className="text-[11px] text-red-200 mt-0.5">
+                لا يُنصح بصرف هذه الأصناف معاً إلا بعد مراجعة الطبيب المعالج
+                وتوثيق الاستثناء.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onCancel}
+            className="p-1.5 rounded-lg bg-red-900/60 hover:bg-red-800 text-red-200 hover:text-white transition"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 overflow-y-auto space-y-3">
+          {alerts.map((a) => (
+            <div
+              key={a.id}
+              className="p-3.5 rounded-xl bg-red-950/40 border border-red-700/70 space-y-1.5 text-xs"
+            >
+              <div className="font-extrabold text-red-200">
+                ⛔ {a.drugAName} + {a.drugBName}
+              </div>
+              {a.mechanism && (
+                <div className="text-[11px] text-slate-300">
+                  <b>الآلية:</b> {a.mechanism}
+                </div>
+              )}
+              <div className="text-red-100 leading-relaxed">
+                {a.description}
+              </div>
+              {a.recommendation && (
+                <div className="text-[11.5px] text-amber-200 bg-slate-950/60 border border-amber-700/50 rounded-lg px-3 py-2 mt-1">
+                  <b>التوصية الصيدلانية:</b> {a.recommendation}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+
+        <div className="px-5 py-3.5 bg-slate-950/90 border-t border-slate-800 flex items-center justify-between gap-3 flex-wrap">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs transition"
+          >
+            إلغاء ومراجعة السلة (موصى به)
+          </button>
+
+          <button
+            type="button"
+            onClick={onConfirmOverride}
+            className="px-4 py-2 rounded-xl bg-red-950 hover:bg-red-700 border border-red-600 text-red-200 hover:text-white font-bold text-xs transition"
+          >
+            تجاوز وإتمام الصرف على مسؤولية الصيدلي
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 export const EmptyCatalogHint: React.FC = () => (
   <div className="flex-1 flex items-center justify-center text-slate-600 text-xs gap-2">

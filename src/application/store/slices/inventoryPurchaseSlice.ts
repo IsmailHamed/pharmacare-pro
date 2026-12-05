@@ -37,6 +37,7 @@ export type InventoryPurchaseSlice = Pick<
   | "cancelPurchaseOrder"
   | "deleteDraftPurchaseOrder"
   | "addNewProduct"
+  | "updateProductDetails"
   | "importProductsBatch"
   | "applyBulkPricing"
   | "adjustProductStock"
@@ -796,7 +797,7 @@ export const createInventoryPurchaseSlice: PosSlice<InventoryPurchaseSlice> = (
       name: (patch.name ?? existing.name).trim(),
       secondaryName: nextSecondaryName,
       scientificName: (patch.scientificName ?? existing.scientificName).trim(),
-      category: (patch.category ?? existing.category).trim() || "عام",
+      category: (patch.category ?? existing.category ?? "").trim() || "عام",
       packPrice: Math.max(0.5, Number(patch.packPrice ?? existing.packPrice)),
       weightedCostPrice: Math.max(
         0,

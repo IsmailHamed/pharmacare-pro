@@ -83,6 +83,13 @@ export interface HeldInvoiceEntity {
   heldAt: string;
 }
 
+export type DrugInteractionSeverity = "CONTRAINDICATED" | "HIGH" | "MODERATE";
+
+export type DrugInteractionAlertType =
+  | "DDI"
+  | "DUPLICATE_INGREDIENT"
+  | "THERAPEUTIC_DUPLICATION";
+
 /**
  * كيان التداخل الدوائي (Drug-Drug Interaction Alert)
  */
@@ -92,7 +99,9 @@ export interface DrugInteractionAlert {
   drugBName: string;
   scientificA: string;
   scientificB: string;
-  severity: "HIGH" | "MODERATE";
+  severity: DrugInteractionSeverity;
+  alertType?: DrugInteractionAlertType;
+  mechanism?: string;
   description: string;
   recommendation: string;
 }
@@ -132,6 +141,7 @@ export interface MarketCatalogItemEntity {
   arabicName: string;
   displayName: string;
   scientificName: string;
+  canonicalSignature?: string;
   dosageForm: string;
   strength: string;
   packSizeLabel: string;

@@ -4,192 +4,26 @@ import {
   MarketCatalogItemEntity,
   ProductEntity,
 } from "../../domain/entities";
+import {
+  buildCanonicalSignature,
+  getSaltStrippedIngredientSet,
+  parseActiveIngredientTokens,
+  stripPharmaceuticalSalt,
+} from "../../domain/utils/ingredientNormalizer";
 import { MarketCatalogService } from "../../infrastructure/db/MarketCatalogService";
 import { DrugInteractionsService } from "../../infrastructure/db/DrugInteractionsService";
 
-export interface InteractionRule {
-  id: string;
-  ingredientA: string;
-  ingredientB: string;
-  severity: "HIGH" | "MODERATE";
-  description: string;
-  recommendation: string;
-}
-
-const CLINICAL_INTERACTION_RULES: InteractionRule[] = [
-  {
-    id: "INT-WARFARIN-ASPIRIN",
-    ingredientA: "WARFARIN",
-    ingredientB: "ACETYLSALICYLIC ACID",
-    severity: "HIGH",
-    description:
-      "خطر نزيف حاد ومهدد للحياة! الجمع بين الوارفارين والأسبرين يضاعف تميع الدم ويثبط الصفائح الدموية.",
-    recommendation:
-      "يمنع الصرف المشترك إلا بتأكيد مباشر من الطبيب المعالج ومتابعة دقيقة لمؤشر السيولة (INR).",
-  },
-  {
-    id: "INT-WARFARIN-NSAID",
-    ingredientA: "WARFARIN",
-    ingredientB: "IBUPROFEN",
-    severity: "HIGH",
-    description:
-      "تداخل دوائي خطير: الإيبوبروفين يزيد بشكل كبير من خطر النزيف المعدي المعوي عند مشاركته مع الوارفارين.",
-    recommendation:
-      "يُنصح بتجنب الإيبوبروفين ومراجعة الطبيب لاختيار بديل أكثر أماناً.",
-  },
-  {
-    id: "INT-WARFARIN-DICLOFENAC",
-    ingredientA: "WARFARIN",
-    ingredientB: "DICLOFENAC",
-    severity: "HIGH",
-    description:
-      "خطر مرتفع للنزيف الهضمي وتقلب استجابة مضاد التخثر عند الجمع بين الوارفارين والديكلوفيناك.",
-    recommendation:
-      "مراجعة الطبيب المعالج قبل الصرف ومراقبة علامات النزيف بدقة.",
-  },
-  {
-    id: "INT-VIAGRA-NITRATES",
-    ingredientA: "SILDENAFIL",
-    ingredientB: "ISOSORBIDE DINITRATE",
-    severity: "HIGH",
-    description:
-      "مضاد استطباب قطعي! الجمع بين السيلدينافيل وموسعات الشرايين التاجية (النيترات) قد يسبب هبوطاً حاداً وخطيراً في ضغط الدم.",
-    recommendation:
-      "إيقاف صرف أحد الصنفين فوراً وتنبيه المريض لعدم استخدامهما خلال 24-48 ساعة.",
-  },
-  {
-    id: "INT-VIAGRA-NITROGLYCERIN",
-    ingredientA: "SILDENAFIL",
-    ingredientB: "NITROGLYCERIN",
-    severity: "HIGH",
-    description:
-      "مضاد استطباب قطعي! مشاركة السيلدينافيل مع النيتروجليسرين قد تؤدي لهبوط ضغط شديد ومهدد للحياة.",
-    recommendation: "يمنع الصرف المشترك تماماً ومراجعة الطبيب فوراً.",
-  },
-  {
-    id: "INT-CNS-DEPRESSANTS-1",
-    ingredientA: "PREGABALIN",
-    ingredientB: "ALPRAZOLAM",
-    severity: "HIGH",
-    description:
-      "تثبيط مضاعف للجهاز العصبي المركزي والتنفس عند الجمع بين البريجابالين والألبرازولام.",
-    recommendation:
-      "التحقق من الوصفة الطبية وتنبيه المريض من النعاس الشديد وتثبيط التنفس.",
-  },
-  {
-    id: "INT-CNS-TRAMADOL-XANAX",
-    ingredientA: "TRAMADOL",
-    ingredientB: "ALPRAZOLAM",
-    severity: "HIGH",
-    description:
-      "تحذير خطير: الجمع بين الترامادول والألبرازولام قد يؤدي إلى تثبيط تنفسي حاد أو نعاس عميق.",
-    recommendation:
-      "مراجعة الطبيب المختص قبل الصرف وتوثيق الوصفة والجرعات بدقة.",
-  },
-  {
-    id: "INT-CNS-TRAMADOL-LYRICA",
-    ingredientA: "TRAMADOL",
-    ingredientB: "PREGABALIN",
-    severity: "MODERATE",
-    description:
-      "زيادة ملحوظة في الدوار والنعاس واضطراب التركيز الحركي عند الجمع بين الترامادول والبريجابالين.",
-    recommendation:
-      "تنبيه المريض بعدم قيادة المركبات أو تشغيل الآلات والالتزام بالجرعة المحددة.",
-  },
-  {
-    id: "INT-SSRI-TRAMADOL",
-    ingredientA: "TRAMADOL",
-    ingredientB: "FLUOXETINE",
-    severity: "HIGH",
-    description:
-      "ارتفاع خطر متلازمة السيروتونين وزيادة احتمال حدوث نوبات اختلاج عند مشاركة الترامادول مع مضادات الاكتئاب SSRIs.",
-    recommendation:
-      "مراجعة الطبيب المعالج قبل الصرف وتنبيه المريض لأعراض فرط السيروتونين.",
-  },
-  {
-    id: "INT-SERTRALINE-TRAMADOL",
-    ingredientA: "TRAMADOL",
-    ingredientB: "SERTRALINE",
-    severity: "HIGH",
-    description:
-      "احتمال حدوث متلازمة السيروتونين أو انخفاض عتبة الاختلاج عند الجمع بين الترامادول والسيرترالين.",
-    recommendation:
-      "تأكيد الصرف من الطبيب المعالج وتنبيه المريض من أي أعراض عصبية أو قلبية.",
-  },
-  {
-    id: "INT-ASPIRIN-IBUPROFEN",
-    ingredientA: "ACETYLSALICYLIC ACID",
-    ingredientB: "IBUPROFEN",
-    severity: "MODERATE",
-    description:
-      "الإيبوبروفين قد يقلل من الفعالية القلبية الوقائية للأسبرين ويزيد من خطر تهيج المعدة.",
-    recommendation:
-      "استشارة الطبيب أو الصيدلي لتنظيم توقيت الجرعات واختيار بديل مناسب للمعدة.",
-  },
-  {
-    id: "INT-CLARITHROMYCIN-ATORVASTATIN",
-    ingredientA: "CLARITHROMYCIN",
-    ingredientB: "ATORVASTATIN",
-    severity: "MODERATE",
-    description:
-      "الكلاريثروميسين قد يرفع تركيز الأتورفاستاتين في الدم ويزيد من خطر آلام أو اعتلال العضلات.",
-    recommendation:
-      "مراجعة الطبيب لتعديل الجرعة أو إيقاف الستاتين مؤقتاً خلال فترة العلاج بالمضاد الحيوي.",
-  },
-  {
-    id: "INT-CIPROFLOXACIN-IRON",
-    ingredientA: "CIPROFLOXACIN",
-    ingredientB: "FERROUS SULFATE",
-    severity: "MODERATE",
-    description:
-      "أملاح الحديد تقلل من امتصاص السيبروفلوكساسين وتضعف فعاليته العلاجية.",
-    recommendation: "الفصل الزمني بين الجرعتين بساعتين على الأقل.",
-  },
-  {
-    id: "INT-METFORMIN-CONTRAST",
-    ingredientA: "METFORMIN",
-    ingredientB: "IOHEXOL",
-    severity: "HIGH",
-    description:
-      "خطر الحماض اللبني المرتبط بالميتفورمين عند استخدام المواد الظليلة اليودية.",
-    recommendation:
-      "إيقاف الميتفورمين وفق البروتوكول الطبي ومراجعة الطبيب قبل الإجراء التشخيصي.",
-  },
-];
-
 export class ClinicalDecisionUseCase {
+  /**
+   * تفكيك وتطبيع المواد الفعالة مع تجريد الأملاح الصيدلانية
+   */
   public static parseActiveIngredients(scientificName?: string): string[] {
-    if (!scientificName) return [];
-    const seen = new Set<string>();
-    const result: string[] = [];
-
-    for (const rawPart of scientificName.split("+")) {
-      const normalized = rawPart.replace(/\s+/g, " ").trim().toUpperCase();
-      if (normalized.length >= 2 && !seen.has(normalized)) {
-        seen.add(normalized);
-        result.push(normalized);
-      }
-    }
-
-    return result;
+    return getSaltStrippedIngredientSet(scientificName);
   }
 
-  private static matchesIngredient(
-    ingredients: string[],
-    targetIngredient: string,
-  ): boolean {
-    const cleanTarget = targetIngredient.trim().toUpperCase();
-    if (!cleanTarget) return false;
-
-    return ingredients.some(
-      (ing) =>
-        ing === cleanTarget ||
-        ing.startsWith(`${cleanTarget} `) ||
-        ing.endsWith(` ${cleanTarget}`) ||
-        ing.includes(` ${cleanTarget} `),
-    );
-  }
-
+  /**
+   * كشف تكرار نفس المادة الفعالة بين أصناف السلة (يُستخدم كاحتياطي خفيف في وضع المتصفح فقط)
+   */
   public static detectTherapeuticDuplication(
     products: ProductEntity[],
   ): DrugInteractionAlert[] {
@@ -215,12 +49,16 @@ export class ClinicalDecisionUseCase {
       const namesList = matchedProducts.map((p) => p.name).join(" + ");
 
       alerts.push({
-        id: `DUP-${ingredient}-${matchedProducts.map((p) => p.id).join("-")}`,
+        id: `DUP-${ingredient}-${matchedProducts
+          .map((p) => p.id)
+          .sort()
+          .join("-")}`,
         drugAName: first.name,
         drugBName: second.name,
         scientificA: ingredient,
         scientificB: ingredient,
         severity: "MODERATE",
+        alertType: "DUPLICATE_INGREDIENT",
         description: `تكرار المادة الفعالة (${ingredient}) في أكثر من صنف داخل السلة (${namesList}) قد يعرّض المريض لجرعة زائدة.`,
         recommendation:
           "تأكيد الحاجة للجمع بين الأصناف ومراجعة الجرعة اليومية القصوى للمادة الفعالة قبل الصرف.",
@@ -231,71 +69,24 @@ export class ClinicalDecisionUseCase {
   }
 
   /**
-   * فحص متزامن احتياطي (يُستخدم في المتصفح أو كـ Fallback فوري)
+   * فحص متزامن خفيف لتكرار المادة الفعالة فقط (عند عدم توفر قاعدة drug_interactions.db)
    */
   public static detectDrugInteractions(
     cart: CartItemEntity[],
   ): DrugInteractionAlert[] {
-    const alerts: DrugInteractionAlert[] = [];
-    const seenAlertKeys = new Set<string>();
-
     const uniqueProductsMap = new Map<string, ProductEntity>();
     for (const item of cart) {
       uniqueProductsMap.set(item.product.id, item.product);
     }
     const products = Array.from(uniqueProductsMap.values());
-    if (products.length < 2) return alerts;
+    if (products.length < 2) return [];
 
-    for (const dupAlert of this.detectTherapeuticDuplication(products)) {
-      if (!seenAlertKeys.has(dupAlert.id)) {
-        seenAlertKeys.add(dupAlert.id);
-        alerts.push(dupAlert);
-      }
-    }
-
-    const ingredientsByProduct = products.map((p) => ({
-      product: p,
-      ingredients: this.parseActiveIngredients(p.scientificName),
-    }));
-
-    for (let i = 0; i < ingredientsByProduct.length; i++) {
-      for (let j = i + 1; j < ingredientsByProduct.length; j++) {
-        const entryA = ingredientsByProduct[i];
-        const entryB = ingredientsByProduct[j];
-
-        for (const rule of CLINICAL_INTERACTION_RULES) {
-          const forward =
-            this.matchesIngredient(entryA.ingredients, rule.ingredientA) &&
-            this.matchesIngredient(entryB.ingredients, rule.ingredientB);
-          const reverse =
-            this.matchesIngredient(entryA.ingredients, rule.ingredientB) &&
-            this.matchesIngredient(entryB.ingredients, rule.ingredientA);
-
-          if (forward || reverse) {
-            const pairKey = `${rule.id}-${[entryA.product.id, entryB.product.id].sort().join("-")}`;
-            if (!seenAlertKeys.has(pairKey)) {
-              seenAlertKeys.add(pairKey);
-              alerts.push({
-                id: pairKey,
-                drugAName: entryA.product.name,
-                drugBName: entryB.product.name,
-                scientificA: entryA.product.scientificName,
-                scientificB: entryB.product.scientificName,
-                severity: rule.severity,
-                description: rule.description,
-                recommendation: rule.recommendation,
-              });
-            }
-          }
-        }
-      }
-    }
-
-    return alerts;
+    return this.detectTherapeuticDuplication(products);
   }
 
   /**
-   * الفحص الكامل عبر قاعدة بيانات SQLite (drug_interactions.db) مع Fallback تلقائي
+   * الفحص السريري الكامل عبر قاعدة بيانات SQLite (drug_interactions.db)
+   * بدون أي قواعد تداخل ثابتة داخل الكود
    */
   public static async detectDrugInteractionsAsync(
     cart: CartItemEntity[],
@@ -313,10 +104,13 @@ export class ClinicalDecisionUseCase {
         return dbAlerts;
       }
     } catch (err) {
-      console.warn("Fallback to built-in interaction rules:", err);
+      console.warn(
+        "DrugInteractionsService unavailable; falling back to duplicate ingredient check only:",
+        err,
+      );
     }
 
-    return this.detectDrugInteractions(cart);
+    return this.detectTherapeuticDuplication(products);
   }
 
   /**
@@ -355,9 +149,11 @@ export class ClinicalDecisionUseCase {
       "tablets",
       "أقراص",
       "اقراص",
+      "مضغوطات",
       "cap",
       "capsules",
       "كبسول",
+      "محافظ",
       "syr",
       "syrup",
       "شراب",
@@ -388,6 +184,28 @@ export class ClinicalDecisionUseCase {
     return tokens.find((t) => lower.includes(t)) || "";
   }
 
+  private static sortLocalAlternatives(
+    matches: ProductEntity[],
+    targetForm: string,
+  ): ProductEntity[] {
+    return matches.sort((a, b) => {
+      const aHasStock = a.stockPacks > 0 || a.stockLooseStrips > 0 ? 1 : 0;
+      const bHasStock = b.stockPacks > 0 || b.stockLooseStrips > 0 ? 1 : 0;
+      if (bHasStock !== aHasStock) return bHasStock - aHasStock;
+
+      const aSameForm =
+        targetForm && this.extractFormToken(a.name) === targetForm ? 1 : 0;
+      const bSameForm =
+        targetForm && this.extractFormToken(b.name) === targetForm ? 1 : 0;
+      if (bSameForm !== aSameForm) return bSameForm - aSameForm;
+
+      return a.name.localeCompare(b.name);
+    });
+  }
+
+  /**
+   * إيجاد البدائل العلمية في المخزون المحلي بشكل متزامن (بالتطبيع وتجريد الأملاح)
+   */
   public static findAlternatives(
     targetProduct: ProductEntity,
     allProducts: ProductEntity[],
@@ -417,30 +235,133 @@ export class ClinicalDecisionUseCase {
       );
     });
 
-    return matches.sort((a, b) => {
-      const aHasStock = a.stockPacks > 0 || a.stockLooseStrips > 0 ? 1 : 0;
-      const bHasStock = b.stockPacks > 0 || b.stockLooseStrips > 0 ? 1 : 0;
-      if (bHasStock !== aHasStock) return bHasStock - aHasStock;
-
-      const aSameForm =
-        targetForm && this.extractFormToken(a.name) === targetForm ? 1 : 0;
-      const bSameForm =
-        targetForm && this.extractFormToken(b.name) === targetForm ? 1 : 0;
-      if (bSameForm !== aSameForm) return bSameForm - aSameForm;
-
-      return a.name.localeCompare(b.name);
-    });
+    return this.sortLocalAlternatives(matches, targetForm);
   }
 
+  /**
+   * إيجاد البدائل العلمية في المخزون المحلي باستخدام المرادفات الموحّدة في drug_interactions.db
+   * يطابق تلقائياً المرادفات (مثل Paracetamol / Acetaminophen أو Amoxycillin / Amoxicillin)
+   */
+  public static async findAlternativesAsync(
+    targetProduct: ProductEntity,
+    allProducts: ProductEntity[],
+  ): Promise<ProductEntity[]> {
+    if (!DrugInteractionsService.isAvailable()) {
+      return this.findAlternatives(targetProduct, allProducts);
+    }
+
+    const targetTokens = parseActiveIngredientTokens(
+      targetProduct.scientificName,
+    );
+    if (targetTokens.length === 0) {
+      return this.findAlternatives(targetProduct, allProducts);
+    }
+
+    // تجميع كافة الرموز الفريدة في استعلام واحد مجمّع
+    const allTokensSet = new Set<string>(targetTokens);
+    const tokensByProductId = new Map<string, string[]>();
+
+    for (const p of allProducts) {
+      if (p.id === targetProduct.id) continue;
+      const toks = parseActiveIngredientTokens(p.scientificName);
+      if (toks.length === 0) continue;
+      tokensByProductId.set(p.id, toks);
+      for (const t of toks) allTokensSet.add(t);
+    }
+
+    const resolvedMap = await DrugInteractionsService.resolveIngredients(
+      Array.from(allTokensSet),
+    );
+
+    const toSignature = (tokens: string[]): string => {
+      const ids = tokens.map((tok) => {
+        const prof = resolvedMap.get(tok);
+        if (prof) return prof.ingredientId;
+        return `RAW_${stripPharmaceuticalSalt(tok) || tok}`;
+      });
+      return buildCanonicalSignature(ids);
+    };
+
+    const targetSig = toSignature(targetTokens);
+    if (!targetSig) {
+      return this.findAlternatives(targetProduct, allProducts);
+    }
+
+    const matches = allProducts.filter((p) => {
+      if (p.id === targetProduct.id) return false;
+      const toks = tokensByProductId.get(p.id);
+      if (!toks || toks.length === 0) return false;
+      return toSignature(toks) === targetSig;
+    });
+
+    const targetForm = this.extractFormToken(targetProduct.name);
+    return this.sortLocalAlternatives(matches, targetForm);
+  }
+
+  /**
+   * إيجاد البدائل العلمية في كتالوج السوق السوري (syria_catalog.db)
+   * 1) يبدأ بالبحث المفهرس المباشر عبر canonical_signature (<2ms)
+   * 2) يعود تلقائياً لبحث FTS5 المطبّع للأصناف غير المفهرسة
+   */
   public static async findMarketAlternatives(
     targetProduct: ProductEntity,
     limit = 15,
   ): Promise<MarketCatalogItemEntity[]> {
+    if (!MarketCatalogService.isAvailable()) {
+      return [];
+    }
+
+    const targetForm = this.extractFormToken(targetProduct.name);
+
+    // 1. المسار المفهرس السريع عبر canonical_signature
+    let canonicalSig: string | null = null;
+    if (targetProduct.catalogSourceId) {
+      canonicalSig = await MarketCatalogService.getCanonicalSignatureBySourceId(
+        targetProduct.catalogSourceId,
+      );
+    }
+
+    if (!canonicalSig && DrugInteractionsService.isAvailable()) {
+      const resolved = await DrugInteractionsService.resolveCanonicalSignature(
+        targetProduct.scientificName,
+      );
+      if (resolved?.isComplete && resolved.signature) {
+        canonicalSig = resolved.signature;
+      }
+    }
+
+    if (canonicalSig) {
+      const indexedMatches =
+        await MarketCatalogService.findByCanonicalSignature(canonicalSig, {
+          excludeSourceId: targetProduct.catalogSourceId,
+          excludeBarcode: targetProduct.barcode,
+          limit: limit * 2,
+        });
+
+      if (indexedMatches.length > 0) {
+        return indexedMatches
+          .sort((a, b) => {
+            const aForm = this.extractFormToken(
+              `${a.dosageForm} ${a.displayName}`,
+            );
+            const bForm = this.extractFormToken(
+              `${b.dosageForm} ${b.displayName}`,
+            );
+            const aSame = targetForm && aForm === targetForm ? 1 : 0;
+            const bSame = targetForm && bForm === targetForm ? 1 : 0;
+            if (bSame !== aSame) return bSame - aSame;
+            return a.refSalePrice - b.refSalePrice;
+          })
+          .slice(0, limit);
+      }
+    }
+
+    // 2. المسار الاحتياطي عبر FTS5 مع التطبيع وتجريد الأملاح
     const ingredients = this.parseActiveIngredients(
       targetProduct.scientificName,
     );
     const primaryQuery = ingredients[0] || targetProduct.scientificName.trim();
-    if (!primaryQuery || !MarketCatalogService.isAvailable()) {
+    if (!primaryQuery) {
       return [];
     }
 
@@ -463,7 +384,10 @@ export class ClinicalDecisionUseCase {
           const itemIngredients = this.parseActiveIngredients(
             item.scientificName,
           );
-          return ingredients.every((ing) => itemIngredients.includes(ing));
+          return (
+            itemIngredients.length === ingredients.length &&
+            ingredients.every((ing) => itemIngredients.includes(ing))
+          );
         }
         return true;
       })

@@ -8,6 +8,7 @@ import {
   Package,
   Plus,
   SearchX,
+  ShieldAlert,
   ShoppingCart,
   Sparkles,
   Store,
@@ -16,6 +17,8 @@ import {
 import { usePosStore } from "../../../application/store/usePosStore";
 import { ClinicalDecisionUseCase } from "../../../application/use-cases/ClinicalDecisionUseCase";
 import {
+  CartItemEntity,
+  DrugInteractionAlert,
   MarketCatalogItemEntity,
   ProductEntity,
 } from "../../../domain/entities";
@@ -42,6 +45,7 @@ export const AlternativesModal: React.FC<Props> = ({
     selectedProductForAlternatives,
     setSelectedProductForAlternatives,
     products,
+    cart,
     requestAddToCart,
     createPurchaseOrdersBatch,
     setNotification,
@@ -82,21 +86,47 @@ export const AlternativesModal: React.FC<Props> = ({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [targetProduct]);
+  // النتيجة المتزامنة الفورية كقيمة أولية قبل اكتمال مطابقة المرادفات من SQLite
+  const syncLocalAlternatives = useMemo(() => {
+    if (!targetProduct) return [];
+    return ClinicalDecisionUseCase.findAlternatives(targetProduct, products);
+  }, [targetProduct, products]);
 
-  // استخراج بدائل المخزون المحلي ومطابقة العيار والشكل الصيدلاني
+  const [localAlternatives, setLocalAlternatives] = useState<ProductEntity[]>(
+    syncLocalAlternatives,
+  );
+  const [altAlertsById, setAltAlertsById] = useState<
+    Record<string, DrugInteractionAlert[]>
+  >({});
+
+  // مطابقة بدائل المخزون المحلي عبر المرادفات الموحّدة في drug_interactions.db
+  useEffect(() => {
+    let cancelled = false;
+    setLocalAlternatives(syncLocalAlternatives);
+
+    if (!targetProduct) return;
+
+    void ClinicalDecisionUseCase.findAlternativesAsync(targetProduct, products)
+      .then((resolved) => {
+        if (!cancelled) {
+          setLocalAlternatives(resolved);
+        }
+      })
+      .catch(() => {
+        // الإبقاء على النتيجة المتزامنة في حال تعذّر الاستعلام
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [targetProduct, products, syncLocalAlternatives]);
+
+  // تقسيم البدائل المحلية إلى متوفر برصيد ونافد
   const { inStockAlternatives, outOfStockAlternatives } = useMemo(() => {
-    if (!targetProduct) {
-      return { inStockAlternatives: [], outOfStockAlternatives: [] };
-    }
-    const allLocal = ClinicalDecisionUseCase.findAlternatives(
-      targetProduct,
-      products,
-    );
-
     const available: ProductEntity[] = [];
     const depleted: ProductEntity[] = [];
 
-    for (const item of allLocal) {
+    for (const item of localAlternatives) {
       const hasStock = item.stockPacks > 0 || item.stockLooseStrips > 0;
       if (hasStock) {
         available.push(item);
@@ -109,7 +139,81 @@ export const AlternativesModal: React.FC<Props> = ({
       inStockAlternatives: available,
       outOfStockAlternatives: depleted,
     };
-  }, [targetProduct, products]);
+  }, [localAlternatives]);
+
+  // أصناف السلة الأخرى (باستثناء الصنف المستبدَل نفسه) لفحص أي تعارض محتمل مع البديل
+  const otherCartProducts = useMemo(() => {
+    if (!targetProduct) return [];
+    const seen = new Set<string>();
+    const list: ProductEntity[] = [];
+    for (const item of cart) {
+      if (item.product.id === targetProduct.id) continue;
+      if (seen.has(item.product.id)) continue;
+      seen.add(item.product.id);
+      list.push(item.product);
+    }
+    return list;
+  }, [cart, targetProduct]);
+
+  // فحص تداخل كل بديل محلي متوفر ضد أصناف السلة الحالية
+  useEffect(() => {
+    let cancelled = false;
+
+    if (
+      !targetProduct ||
+      otherCartProducts.length === 0 ||
+      inStockAlternatives.length === 0
+    ) {
+      setAltAlertsById({});
+      return;
+    }
+
+    const toCartEntry = (p: ProductEntity): CartItemEntity => ({
+      cartKey: `${p.id}-pack`,
+      product: p,
+      unit: "pack",
+      qty: 1,
+      unitPrice: p.packPrice,
+      isControlled: p.isControlled,
+    });
+
+    const baseCart = otherCartProducts.map(toCartEntry);
+
+    void (async () => {
+      // استبعاد التنبيهات الموجودة أصلاً بين أصناف السلة الأخرى قبل إضافة البديل
+      const baselineAlerts =
+        baseCart.length >= 2
+          ? await ClinicalDecisionUseCase.detectDrugInteractionsAsync(baseCart)
+          : [];
+      const baselineIds = new Set(baselineAlerts.map((a) => a.id));
+
+      const entries = await Promise.all(
+        inStockAlternatives.map(async (alt) => {
+          const allAlerts =
+            await ClinicalDecisionUseCase.detectDrugInteractionsAsync([
+              toCartEntry(alt),
+              ...baseCart,
+            ]);
+          const introduced = allAlerts.filter((a) => !baselineIds.has(a.id));
+          return [alt.id, introduced] as const;
+        }),
+      );
+
+      if (cancelled) return;
+
+      const nextMap: Record<string, DrugInteractionAlert[]> = {};
+      for (const [id, alerts] of entries) {
+        if (alerts.length > 0) {
+          nextMap[id] = alerts;
+        }
+      }
+      setAltAlertsById(nextMap);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [targetProduct, otherCartProducts, inStockAlternatives]);
 
   // جلب بدائل السوق السوري المرجعي (syria_catalog.db) بنفس المادة الفعالة
   useEffect(() => {
@@ -334,11 +438,25 @@ export const AlternativesModal: React.FC<Props> = ({
                   const isSameForm =
                     Boolean(targetLasa.dosageForm?.key) &&
                     targetLasa.dosageForm?.key === lasa.dosageForm?.key;
+                  const altAlerts = altAlertsById[alt.id] || [];
+                  const topAlert = altAlerts[0];
+                  const hasContraindicated = altAlerts.some(
+                    (a) => a.severity === "CONTRAINDICATED",
+                  );
+                  const hasHigh = altAlerts.some((a) => a.severity === "HIGH");
+
+                  const cardBorderClass = hasContraindicated
+                    ? "bg-red-950/20 border-red-600/80 hover:border-red-500"
+                    : hasHigh
+                      ? "bg-rose-950/15 border-rose-600/70 hover:border-rose-500"
+                      : topAlert
+                        ? "bg-amber-950/15 border-amber-600/60 hover:border-amber-500"
+                        : "bg-slate-950/80 border-slate-800 hover:border-emerald-500/50";
 
                   return (
                     <div
                       key={alt.id}
-                      className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 hover:border-emerald-500/50 transition flex flex-col justify-between gap-3"
+                      className={`p-3.5 rounded-xl border transition flex flex-col justify-between gap-3 ${cardBorderClass}`}
                     >
                       <div className="space-y-1.5">
                         <div className="flex items-start justify-between gap-2">
@@ -402,7 +520,44 @@ export const AlternativesModal: React.FC<Props> = ({
                           </span>
                         </div>
                       </div>
-
+                      {topAlert && (
+                        <div
+                          className={`rounded-lg px-2.5 py-2 border text-[11px] space-y-0.5 ${
+                            hasContraindicated
+                              ? "bg-red-950/60 border-red-600/70 text-red-100"
+                              : hasHigh
+                                ? "bg-rose-950/50 border-rose-700/70 text-rose-100"
+                                : "bg-amber-950/45 border-amber-700/60 text-amber-100"
+                          }`}
+                        >
+                          <div className="font-extrabold flex items-center gap-1.5 flex-wrap">
+                            {hasContraindicated ? (
+                              <ShieldAlert className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                            ) : (
+                              <AlertTriangle
+                                className={`w-3.5 h-3.5 shrink-0 ${
+                                  hasHigh ? "text-rose-400" : "text-amber-400"
+                                }`}
+                              />
+                            )}
+                            <span>
+                              {hasContraindicated
+                                ? "مضاد استطباب مع السلة"
+                                : hasHigh
+                                  ? "تداخل خطير مع السلة"
+                                  : "تنبيه تداخل/تكرار مع السلة"}
+                            </span>
+                            {altAlerts.length > 1 && (
+                              <span className="text-[10px] opacity-80">
+                                (+{altAlerts.length - 1} تنبيهات إضافية)
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10.5px] opacity-90 leading-snug line-clamp-2">
+                            {topAlert.description}
+                          </div>
+                        </div>
+                      )}
                       <div className="flex items-center gap-2 pt-1 border-t border-slate-800/80">
                         <button
                           type="button"

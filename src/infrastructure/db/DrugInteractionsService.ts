@@ -1,4 +1,16 @@
-import { DrugInteractionAlert, ProductEntity } from "../../domain/entities";
+import {
+  DrugInteractionAlert,
+  DrugInteractionAlertType,
+  DrugInteractionSeverity,
+  ProductEntity,
+} from "../../domain/entities/Product";
+import {
+  buildCanonicalSignature,
+  getIngredientLookupCandidates,
+  normalizeIngredientToken,
+  parseActiveIngredientTokens,
+  stripPharmaceuticalSalt,
+} from "../../domain/utils/ingredientNormalizer";
 import { interactionsSqliteRaw, isTauriDesktop } from "./connection";
 
 interface AliasLookupRow {
@@ -34,6 +46,12 @@ export interface ResolvedIngredientProfile {
   classCodes: string[];
 }
 
+export interface ResolvedCanonicalSignature {
+  ingredientIds: string[];
+  signature: string;
+  isComplete: boolean;
+}
+
 export type ResolvedIngredientMap = Map<string, ResolvedIngredientProfile>;
 type IngredientIdSet = Set<string>;
 
@@ -50,51 +68,17 @@ const resolvedProfileCache = new Map<
   ResolvedIngredientProfile | null
 >();
 
-const normalizeIngredientToken = (text: string): string => {
-  return (
-    text
-      .trim()
-      .toUpperCase()
-      .replace(/\s+/g, " ")
-      // إزالة اختصارات دساتير الأدوية
-      .replace(/\b(?:BP|USP|EP|PH\.?\s*EUR\.?)\b/g, "")
-      // إزالة العيارات والنسب المئوية المنفصلة
-      .replace(/\b\d+(?:[.,\s]\d+)?\s*(?:MG|MCG|UG|G|ML|IU|%)(?=\s|$)/g, "")
-      // إزالة العيارات الملتصقة بنهاية اسم مكوّن من 3 أحرف على الأقل (لحماية VIT B12 / VIT D3)
-      .replace(
-        /([A-Z]{3,})\d+(?:[.,\s]\d+)?\s*(?:MG|MCG|UG|G|ML|IU|%)?(?=\s|$)/g,
-        "$1",
-      )
-      // إزالة الأرقام المنفصلة في نهاية النص مثل FUROSEMIDE 80 أو DEXAMETHASONE 0 5
-      .replace(/\s+\d+(?:[.,\s]\d+)?$/, "")
-      // توحيد اختصار الصوديوم NA في نهاية الاسم
-      .replace(/\bNA$/, "SODIUM")
-      .replace(/\s+/g, " ")
-      .trim()
-  );
-};
-
-const parseRawIngredients = (scientificName?: string): string[] => {
-  if (!scientificName) return [];
-  const seen = new Set<string>();
-  const result: string[] = [];
-
-  for (const part of scientificName.split("+")) {
-    const clean = normalizeIngredientToken(part);
-    if (clean.length >= 2 && !seen.has(clean)) {
-      seen.add(clean);
-      result.push(clean);
-    }
-  }
-  return result;
+const SEVERITY_RANK: Record<DrugInteractionSeverity, number> = {
+  CONTRAINDICATED: 0,
+  HIGH: 1,
+  MODERATE: 2,
 };
 
 const mapSeverityToAlertLevel = (
   severity: InteractionRuleRow["severity"],
-): "HIGH" | "MODERATE" => {
-  if (severity === "CONTRAINDICATED" || severity === "HIGH") {
-    return "HIGH";
-  }
+): DrugInteractionSeverity => {
+  if (severity === "CONTRAINDICATED") return "CONTRAINDICATED";
+  if (severity === "HIGH") return "HIGH";
   return "MODERATE";
 };
 
@@ -105,6 +89,7 @@ export const DrugInteractionsService = {
 
   /**
    * تحويل مجموعة من المواد الفعالة الخام إلى معرّفاتها الموحّدة ومجموعاتها الدوائية من SQLite
+   * مع دعم البحث الاحتياطي بعد تجريد الأملاح الصيدلانية (مثل HCl / Sodium / Trihydrate)
    */
   async resolveIngredients(
     rawIngredientNames: string[],
@@ -112,81 +97,140 @@ export const DrugInteractionsService = {
     const result: ResolvedIngredientMap = new Map();
     if (!this.isAvailable() || !interactionsSqliteRaw) return result;
 
-    const uncachedSet = new Set<string>();
+    // خريطة كل رمز خام نظيف إلى مرشّحي البحث (الاسم كما هو + المجرّد من الملح)
+    const tokenToCandidates = new Map<string, string[]>();
+    const uncachedCandidates = new Set<string>();
+
     for (const raw of rawIngredientNames) {
-      const key = normalizeIngredientToken(raw);
-      if (!key) continue;
-      if (resolvedProfileCache.has(key)) {
-        const cached = resolvedProfileCache.get(key);
-        if (cached) result.set(key, cached);
-      } else {
-        uncachedSet.add(key);
+      const cleanKey = normalizeIngredientToken(raw);
+      if (!cleanKey) continue;
+
+      if (resolvedProfileCache.has(cleanKey)) {
+        const cached = resolvedProfileCache.get(cleanKey);
+        if (cached) result.set(cleanKey, cached);
+        continue;
+      }
+
+      const candidates = getIngredientLookupCandidates(cleanKey);
+      tokenToCandidates.set(cleanKey, candidates);
+      for (const cand of candidates) {
+        if (!resolvedProfileCache.has(cand)) {
+          uncachedCandidates.add(cand);
+        }
       }
     }
 
-    const uncached = Array.from(uncachedSet);
-    if (uncached.length === 0) return result;
-
-    const placeholders = uncached.map(() => "?").join(", ");
-    const aliasRows = await interactionsSqliteRaw.select<AliasLookupRow[]>(
-      `
-      SELECT a.alias_name, i.ingredient_id, i.canonical_name, i.arabic_name
-      FROM ingredient_aliases a
-      INNER JOIN ingredients i ON i.ingredient_id = a.ingredient_id
-      WHERE a.alias_name IN (${placeholders})
-      `,
-      uncached,
-    );
-
-    const ingredientIds = Array.from(
-      new Set(aliasRows.map((r) => r.ingredient_id)),
-    );
-
-    const classesByIng = new Map<string, string[]>();
-    if (ingredientIds.length > 0) {
-      const ingPlaceholders = ingredientIds.map(() => "?").join(", ");
-      const classRows = await interactionsSqliteRaw.select<ClassLookupRow[]>(
+    const toQuery = Array.from(uncachedCandidates);
+    if (toQuery.length > 0) {
+      const placeholders = toQuery.map(() => "?").join(", ");
+      const aliasRows = await interactionsSqliteRaw.select<AliasLookupRow[]>(
         `
-        SELECT ingredient_id, class_code, class_label_ar
-        FROM ingredient_classes
-        WHERE ingredient_id IN (${ingPlaceholders})
+        SELECT a.alias_name, i.ingredient_id, i.canonical_name, i.arabic_name
+        FROM ingredient_aliases a
+        INNER JOIN ingredients i ON i.ingredient_id = a.ingredient_id
+        WHERE a.alias_name IN (${placeholders})
         `,
-        ingredientIds,
+        toQuery,
       );
 
-      for (const crow of classRows) {
-        const list = classesByIng.get(crow.ingredient_id) || [];
-        list.push(crow.class_code);
-        classesByIng.set(crow.ingredient_id, list);
+      const ingredientIds = Array.from(
+        new Set(aliasRows.map((r) => r.ingredient_id)),
+      );
+
+      const classesByIng = new Map<string, string[]>();
+      if (ingredientIds.length > 0) {
+        const ingPlaceholders = ingredientIds.map(() => "?").join(", ");
+        const classRows = await interactionsSqliteRaw.select<ClassLookupRow[]>(
+          `
+          SELECT ingredient_id, class_code, class_label_ar
+          FROM ingredient_classes
+          WHERE ingredient_id IN (${ingPlaceholders})
+          `,
+          ingredientIds,
+        );
+
+        for (const crow of classRows) {
+          const list = classesByIng.get(crow.ingredient_id) || [];
+          list.push(crow.class_code);
+          classesByIng.set(crow.ingredient_id, list);
+        }
+      }
+
+      const foundAliases = new Set<string>();
+      for (const arow of aliasRows) {
+        const aliasKey = arow.alias_name.trim().toUpperCase();
+        foundAliases.add(aliasKey);
+        resolvedProfileCache.set(aliasKey, {
+          rawName: aliasKey,
+          ingredientId: arow.ingredient_id,
+          canonicalName: arow.canonical_name,
+          arabicName: arow.arabic_name,
+          classCodes: classesByIng.get(arow.ingredient_id) || [],
+        });
+      }
+
+      for (const missingKey of toQuery) {
+        if (!foundAliases.has(missingKey)) {
+          resolvedProfileCache.set(missingKey, null);
+        }
       }
     }
 
-    const foundAliases = new Set<string>();
-    for (const arow of aliasRows) {
-      const key = arow.alias_name.toUpperCase();
-      foundAliases.add(key);
-      const profile: ResolvedIngredientProfile = {
-        rawName: key,
-        ingredientId: arow.ingredient_id,
-        canonicalName: arow.canonical_name,
-        arabicName: arow.arabic_name,
-        classCodes: classesByIng.get(arow.ingredient_id) || [],
-      };
-      resolvedProfileCache.set(key, profile);
-      result.set(key, profile);
-    }
-
-    for (const missingKey of uncached) {
-      if (!foundAliases.has(missingKey)) {
-        resolvedProfileCache.set(missingKey, null);
+    // ربط كل رمز خام بأول مرشّح مطابق (المطابقة التامة أولاً ثم المجرّدة من الملح)
+    tokenToCandidates.forEach((candidates, cleanKey) => {
+      let matched: ResolvedIngredientProfile | null = null;
+      for (const cand of candidates) {
+        const prof = resolvedProfileCache.get(cand);
+        if (prof) {
+          matched = prof;
+          break;
+        }
       }
-    }
+      resolvedProfileCache.set(cleanKey, matched);
+      if (matched) {
+        result.set(cleanKey, matched);
+      }
+    });
 
     return result;
   },
 
   /**
-   * فحص التعارضات وتكرار المواد الفعالة بين قائمة من الأدوية عبر SQLite
+   * استخراج المعرّفات الموحّدة والبصمة المعيارية (canonical_signature) لاسم علمي واحد
+   * تُستخدم لمطابقة البدائل العلمية بدقة في المخزون المحلي وكتالوج السوق السوري
+   */
+  async resolveCanonicalSignature(
+    scientificName?: string,
+  ): Promise<ResolvedCanonicalSignature | null> {
+    if (!this.isAvailable() || !interactionsSqliteRaw) return null;
+
+    const tokens = parseActiveIngredientTokens(scientificName);
+    if (tokens.length === 0) {
+      return { ingredientIds: [], signature: "", isComplete: false };
+    }
+
+    const resolvedMap = await this.resolveIngredients(tokens);
+    const idSet = new Set<string>();
+    let matchedCount = 0;
+
+    for (const tok of tokens) {
+      const prof = resolvedMap.get(tok);
+      if (prof) {
+        matchedCount++;
+        idSet.add(prof.ingredientId);
+      }
+    }
+
+    const ingredientIds = Array.from(idSet).sort();
+    return {
+      ingredientIds,
+      signature: buildCanonicalSignature(ingredientIds),
+      isComplete: matchedCount === tokens.length && ingredientIds.length > 0,
+    };
+  },
+
+  /**
+   * فحص التعارضات وتكرار المواد الفعالة والازدواجية العلاجية بين قائمة من الأدوية عبر SQLite
    */
   async evaluateProducts(
     products: ProductEntity[],
@@ -201,7 +245,7 @@ export const DrugInteractionsService = {
     const productRawMap = new Map<string, string[]>();
 
     for (const prod of products) {
-      const raws = parseRawIngredients(prod.scientificName);
+      const raws = parseActiveIngredientTokens(prod.scientificName);
       productRawMap.set(prod.id, raws);
       allRawIngredients.push(...raws);
     }
@@ -227,9 +271,11 @@ export const DrugInteractionsService = {
             classIngredients.set(cc, ingSet);
           }
         } else {
-          // الاحتفاظ بالمادة غير المدرجة في القاعدة لكشف التكرار
-          ingredientIds.add(`RAW_${raw}`);
-          canonicalNames.set(`RAW_${raw}`, raw);
+          // تجريد الملح حتى للمواد غير المدرجة بالقاعدة لضمان كشف التكرار الدوائي بدقة
+          const fallbackBase = stripPharmaceuticalSalt(raw) || raw;
+          const fallbackId = `RAW_${fallbackBase}`;
+          ingredientIds.add(fallbackId);
+          canonicalNames.set(fallbackId, fallbackBase);
         }
       }
 
@@ -304,6 +350,7 @@ export const DrugInteractionsService = {
         scientificA: entry.canonical,
         scientificB: entry.canonical,
         severity: "MODERATE",
+        alertType: "DUPLICATE_INGREDIENT",
         description: `تكرار المادة الفعالة (${entry.canonical}) في أكثر من صنف (${entry.items.map((p) => p.name).join(" + ")}) قد يؤدي لتجاوز الجرعة الآمنة.`,
         recommendation:
           "تأكيد عدم تكرار الجرعة ومراجعة الطبيب أو الصيدلي قبل الصرف.",
@@ -335,12 +382,13 @@ export const DrugInteractionsService = {
 
           if (!forward && !reverse) continue;
 
-          // منع ازدواج التنبيه في القواعد المتماثلة (مثل NSAID + NSAID) إذا كان التداخل ناتجاً عن نفس المادة المكررة فقط
-          if (
+          const isSameClassRule =
             rule.entity_a_type === "CLASS" &&
             rule.entity_b_type === "CLASS" &&
-            rule.entity_a_code === rule.entity_b_code
-          ) {
+            rule.entity_a_code === rule.entity_b_code;
+
+          // منع ازدواج التنبيه في القواعد المتماثلة (مثل NSAID + NSAID) إذا كان التداخل ناتجاً عن نفس المادة المكررة فقط
+          if (isSameClassRule) {
             const ingsA = profA.classIngredients.get(rule.entity_a_code);
             const ingsB = profB.classIngredients.get(rule.entity_b_code);
             const hasDistinctPair =
@@ -356,8 +404,9 @@ export const DrugInteractionsService = {
           if (seenKeys.has(pairKey)) continue;
           seenKeys.add(pairKey);
 
-          const prefix =
-            rule.severity === "CONTRAINDICATED" ? "⛔ مضاد استطباب قطعي: " : "";
+          const alertType: DrugInteractionAlertType = isSameClassRule
+            ? "THERAPEUTIC_DUPLICATION"
+            : "DDI";
 
           alerts.push({
             id: pairKey,
@@ -366,17 +415,18 @@ export const DrugInteractionsService = {
             scientificA: profA.product.scientificName,
             scientificB: profB.product.scientificName,
             severity: mapSeverityToAlertLevel(rule.severity),
-            description: `${prefix}${rule.description_ar}`,
+            alertType,
+            mechanism: rule.mechanism_ar?.trim() || undefined,
+            description: rule.description_ar,
             recommendation: rule.recommendation_ar,
           });
         }
       }
     }
 
-    // ترتيب التنبيهات بحيث تظهر عالية الخطورة أولاً
-    return alerts.sort((a, b) => {
-      if (a.severity === b.severity) return 0;
-      return a.severity === "HIGH" ? -1 : 1;
-    });
+    // ترتيب التنبيهات من الأخطر إلى الأقل خطورة (CONTRAINDICATED -> HIGH -> MODERATE)
+    return alerts.sort(
+      (a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity],
+    );
   },
 };

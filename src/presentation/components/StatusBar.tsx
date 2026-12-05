@@ -76,7 +76,7 @@ export const StatusBar: React.FC<Props> = ({
   );
 
   const isDesktop = isTauriDesktop();
-  const isLightMode = clinicalMode === "light";
+  const isLightMode = clinicalMode === "clinical-night";
   const resolvedPrinter = printerName.trim();
   const isPrinterConfigured = resolvedPrinter.length > 0;
 
